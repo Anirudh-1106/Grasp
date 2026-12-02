@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+node_modules/
+.env
+*.db
+*.sqlite
+runs/
+data/raw/
+mlruns/
+.DS_Store
+coverage/
