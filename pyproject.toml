@@ -21,6 +21,7 @@ dependencies = [
   "httpx>=0.26",
   "pyjwt[crypto]>=2.8",
   "python-multipart>=0.0.9",
+  "tabulate>=0.9",
 ]
 
 [project.optional-dependencies]

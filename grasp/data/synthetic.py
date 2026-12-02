@@ -224,7 +224,11 @@ def _attach_treatment_effects(learners, weekly, rng):
 
 
 def simulate_pilot_outcome(learners: pd.DataFrame, treated: np.ndarray, seed: int = 0) -> np.ndarray:
-    """Draw drift outcomes under a treatment assignment, using the ground-truth effects."""
-    rng = np.random.default_rng(seed)
+    """Draw drift outcomes under a treatment assignment, using the ground-truth effects.
+
+    Uses its own random stream (spawn key), so a caller that drew the assignment from
+    `default_rng(seed)` with the same seed does not get outcomes correlated with treatment.
+    """
+    rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(0x0C, 0x7E)))
     p = np.clip(learners["true_p0"].to_numpy() - treated * learners["true_uplift"].to_numpy(), 0.001, 0.999)
     return (rng.random(len(p)) < p).astype(int)
