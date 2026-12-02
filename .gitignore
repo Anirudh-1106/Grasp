@@ -14,3 +14,5 @@ data/raw/
 mlruns/
 .DS_Store
 coverage/
+build-test/
+models_store/

@@ -1,0 +1,20 @@
+{
+  "name": "@grasp/sdk",
+  "version": "0.1.0",
+  "description": "Grasp event-capture SDK: emits xAPI statements from LMS pages. No OS access, no content retained.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.test.json && node --test build-test/test/sdk.test.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0"
+  },
+  "license": "UNLICENSED"
+}
