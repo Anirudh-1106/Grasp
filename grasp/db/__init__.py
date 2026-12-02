@@ -74,6 +74,13 @@ def purge_raw_events(db: Session, before: datetime) -> int:
     return res.rowcount or 0
 
 
+def purge_tutor_transcripts(db: Session, before: datetime) -> int:
+    """Drop transcripts of tutor sessions started before the cutoff. Session rows are removed too:
+    without the transcript they carry nothing but the problem id."""
+    res = db.execute(delete(TutorSessionRow).where(TutorSessionRow.created_at < before))
+    return res.rowcount or 0
+
+
 def erase_learner(db: Session, learner_id: str) -> dict:
     """Right to erasure: remove the learner's raw and derived data; keep an audit entry."""
     counts = {}

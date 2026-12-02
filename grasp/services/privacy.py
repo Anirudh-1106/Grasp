@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from grasp.db import audit, erase_learner, events_frame, purge_raw_events
+from grasp.db import audit, erase_learner, events_frame, purge_raw_events, purge_tutor_transcripts
 from grasp.db.models import CheckRow, Consent, Learner, StateSnapshot, TutorSessionRow
 from grasp.privacy import Purpose, RetentionPolicy
 from grasp.services.context import CALLER, CTX, DB, STAFF, Caller, Context
@@ -114,5 +114,6 @@ def erase(learner_id: str, session=DB, actor: str = STAFF):
 def retention(c: Context = CTX, session=DB, actor: str = STAFF):
     policy = RetentionPolicy(raw_events_days=c.settings.raw_retention_days)
     n = purge_raw_events(session, policy.cutoff("raw_events"))
-    audit(session, actor, "retention_purge", None, raw_events_deleted=n)
-    return {"raw_events_deleted": n}
+    t = purge_tutor_transcripts(session, policy.cutoff("tutor_transcripts"))
+    audit(session, actor, "retention_purge", None, raw_events_deleted=n, tutor_sessions_deleted=t)
+    return {"raw_events_deleted": n, "tutor_sessions_deleted": t}
