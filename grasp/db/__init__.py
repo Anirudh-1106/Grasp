@@ -6,7 +6,7 @@ from datetime import datetime
 from functools import lru_cache
 
 import pandas as pd
-from sqlalchemy import create_engine, delete, select
+from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -25,7 +25,28 @@ def get_engine(url: str) -> Engine:
             kw["poolclass"] = StaticPool
     engine = create_engine(url, future=True, **kw)
     Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":
+        enable_timescale(engine)
     return engine
+
+
+def enable_timescale(engine: Engine) -> bool:
+    """Turn `events` into a TimescaleDB hypertable partitioned on event time, when the extension
+    is available. Idempotent. Returns whether events is a hypertable afterwards.
+
+    Hypertables need the partitioning column in every unique index, so the primary key becomes
+    (id, timestamp); ids stay unique because they come from one sequence."""
+    with engine.begin() as c:
+        if c.execute(text("SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb'")).first() is None:
+            return False
+        c.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb"))
+        done = c.execute(text("SELECT 1 FROM timescaledb_information.hypertables "
+                              "WHERE hypertable_name = 'events'")).first()
+        if done is None:
+            c.execute(text("ALTER TABLE events DROP CONSTRAINT IF EXISTS events_pkey"))
+            c.execute(text('ALTER TABLE events ADD PRIMARY KEY (id, "timestamp")'))
+            c.execute(text("SELECT create_hypertable('events', 'timestamp', migrate_data => true)"))
+    return True
 
 
 def session_factory(url: str) -> sessionmaker:

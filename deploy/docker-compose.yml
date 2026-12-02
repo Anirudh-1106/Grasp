@@ -1,0 +1,55 @@
+# One institution's Grasp deployment. Raw learner data stays in this database.
+#   cp deploy/.env.example deploy/.env   # then fill in secrets
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+#
+# The dashboard and SDK are served by the API at /app and /sdk. Put a TLS-terminating reverse
+# proxy in front for anything beyond a local trial: LTI launches require HTTPS.
+
+services:
+  db:
+    # PostgreSQL 16 with TimescaleDB (events hypertable) and pgvector (course material retrieval).
+    image: timescale/timescaledb-ha:pg16
+    environment:
+      POSTGRES_USER: grasp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: grasp
+    volumes:
+      - pgdata:/home/postgres/pgdata/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grasp -d grasp"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GRASP_DATABASE_URL: postgresql+psycopg://grasp:${POSTGRES_PASSWORD}@db:5432/grasp
+      GRASP_INSTITUTION_ID: ${GRASP_INSTITUTION_ID:-demo-institution}
+      GRASP_API_TOKEN: ${GRASP_API_TOKEN:?set GRASP_API_TOKEN}
+      GRASP_PSEUDONYM_KEY: ${GRASP_PSEUDONYM_KEY:?set GRASP_PSEUDONYM_KEY}
+      GRASP_RANDOMIZATION_SALT: ${GRASP_RANDOMIZATION_SALT:?set GRASP_RANDOMIZATION_SALT}
+      GRASP_HOLDOUT_FRACTION: ${GRASP_HOLDOUT_FRACTION:-0.10}
+      GRASP_CORS_ORIGINS: ${GRASP_CORS_ORIGINS:-}
+      GRASP_LLM_PROVIDER: ${GRASP_LLM_PROVIDER:-scripted}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GRASP_LTI_ISSUER: ${GRASP_LTI_ISSUER:-}
+      GRASP_LTI_CLIENT_ID: ${GRASP_LTI_CLIENT_ID:-}
+      GRASP_LTI_JWKS_URL: ${GRASP_LTI_JWKS_URL:-}
+      GRASP_LTI_AUTH_LOGIN_URL: ${GRASP_LTI_AUTH_LOGIN_URL:-}
+      GRASP_LTI_REDIRECT_URI: ${GRASP_LTI_REDIRECT_URI:-}
+      GRASP_MODEL_DIR: /srv/models
+    volumes:
+      - models:/srv/models
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  models:

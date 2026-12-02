@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -16,8 +17,9 @@ from grasp.services import dashboard, decide, deliver, detect, ingest, lti, priv
 from grasp.services.context import Context, make_app
 
 ROOT = Path(__file__).resolve().parents[2]
-DASHBOARD_DIST = ROOT / "dashboard" / "dist"
-SDK_DIST = ROOT / "sdk" / "dist"
+# Built front-end assets. Defaults suit a source checkout; containers set the env vars.
+DASHBOARD_DIST = Path(os.environ.get("GRASP_DASHBOARD_DIST", ROOT / "dashboard" / "dist"))
+SDK_DIST = Path(os.environ.get("GRASP_SDK_DIST", ROOT / "sdk" / "dist"))
 
 
 def create_app(context: Context | None = None) -> FastAPI:

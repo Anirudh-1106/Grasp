@@ -20,7 +20,7 @@ ISS, CLIENT = "https://moodle.example", "grasp-client"
 
 @pytest.fixture(scope="module")
 def client(tmp_path_factory):
-    settings = Settings(database_url="sqlite://", llm_provider="scripted", api_token="staff-secret",
+    settings = Settings(database_url="sqlite://", llm_provider="scripted", api_token="staff-secret", pseudonym_key="test-key",
                         lti_issuer=ISS, lti_client_id=CLIENT, lti_auth_login_url=ISS + "/mod/lti/auth.php",
                         lti_jwks_url=ISS + "/mod/lti/certs.php", holdout_fraction=0.1)
     ctx = build_context(settings, llm=ScriptedLLM(), model_dir=tmp_path_factory.mktemp("models"))
@@ -241,3 +241,8 @@ def test_learner_home_and_bank_problems(client):
         other.headers["Authorization"] = f"Bearer {issue_learner_token(client.app_ctx, holdout, 'C0')}"
         h = other.get("/me").json()
         assert not h["grasp_features"] and h["suggested_problems"] == []
+
+
+def test_refuses_default_pseudonym_key_with_auth():
+    with pytest.raises(RuntimeError):
+        build_context(Settings(database_url="sqlite://", api_token="x"), llm=ScriptedLLM())

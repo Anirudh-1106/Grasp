@@ -54,6 +54,9 @@ class Context:
 
 def build_context(settings: Settings | None = None, llm: LLM | None = None, model_dir: str | Path | None = None) -> Context:
     s = settings or get_settings()
+    if s.api_token and s.pseudonym_key == "dev-only-change-me":
+        # Auth on means a real deployment; pseudonyms keyed with a public default are reversible.
+        raise RuntimeError("set GRASP_PSEUDONYM_KEY to a secret value before enabling GRASP_API_TOKEN")
     registry = ModelRegistry(model_dir)
     llm = llm or get_llm(s.llm_provider, s.llm_model)
     return Context(settings=s, SessionLocal=session_factory(s.database_url), registry=registry, llm=llm,
