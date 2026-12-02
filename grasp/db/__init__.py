@@ -1,0 +1,65 @@
+"""Engine/session helpers and data-access functions shared by the services."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from functools import lru_cache
+
+import pandas as pd
+from sqlalchemy import create_engine, delete, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from grasp.db.models import (
+    AuditLog, Base, CheckRow, Consent, EventRow, Intervention, Learner, Outcome, StateSnapshot, TutorSessionRow,
+)
+
+
+@lru_cache(maxsize=8)
+def get_engine(url: str) -> Engine:
+    kw = {}
+    if url.startswith("sqlite"):
+        kw["connect_args"] = {"check_same_thread": False}
+        if url in ("sqlite://", "sqlite:///:memory:"):
+            kw["poolclass"] = StaticPool
+    engine = create_engine(url, future=True, **kw)
+    Base.metadata.create_all(engine)
+    return engine
+
+
+def session_factory(url: str) -> sessionmaker:
+    return sessionmaker(bind=get_engine(url), expire_on_commit=False)
+
+
+def audit(db: Session, actor: str, action: str, target: str | None = None, **details):
+    db.add(AuditLog(actor=actor, action=action, target=target, details=details))
+
+
+def events_frame(db: Session, course_id: str | None = None, learner_id: str | None = None) -> pd.DataFrame:
+    q = select(EventRow)
+    if course_id:
+        q = q.where(EventRow.course_id == course_id)
+    if learner_id:
+        q = q.where(EventRow.learner_id == learner_id)
+    rows = db.execute(q.order_by(EventRow.timestamp)).scalars().all()
+    cols = ["learner_id", "course_id", "type", "timestamp", "skill_id", "item_id", "correct", "attempt_number",
+            "response_time_s", "hint_count", "hint_before_attempt", "score", "item_difficulty", "session_id", "extra"]
+    return pd.DataFrame([{c: getattr(r, c) for c in cols} for r in rows], columns=cols)
+
+
+def purge_raw_events(db: Session, before: datetime) -> int:
+    res = db.execute(delete(EventRow).where(EventRow.timestamp < before))
+    return res.rowcount or 0
+
+
+def erase_learner(db: Session, learner_id: str) -> dict:
+    """Right to erasure: remove the learner's raw and derived data; keep an audit entry."""
+    counts = {}
+    for model in (EventRow, StateSnapshot, Intervention, TutorSessionRow, CheckRow, Consent, Outcome):
+        counts[model.__tablename__] = db.execute(delete(model).where(model.learner_id == learner_id)).rowcount or 0
+    counts["learners"] = db.execute(delete(Learner).where(Learner.id == learner_id)).rowcount or 0
+    return counts
+
+
+__all__ = ["get_engine", "session_factory", "audit", "events_frame", "purge_raw_events", "erase_learner"]
