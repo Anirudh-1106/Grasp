@@ -17,11 +17,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import BaseModel
 
 from grasp.db import audit
 from grasp.db.models import Learner
 from grasp.privacy import pseudonymize
-from grasp.services.context import CTX, DB, Context, ensure_learner, issue_learner_token
+from grasp.services.context import CTX, DB, STAFF, Context, ensure_learner, issue_learner_token
 
 router = APIRouter(tags=["lti"])
 
@@ -136,3 +137,25 @@ def launch(request: Request, id_token: str = Form(...), state: str = Form(...), 
     html = f"""<!doctype html><meta charset="utf-8"><title>Grasp</title>
 <script>location.replace({target!r} + "&token=" + {token!r});</script>"""
     return HTMLResponse(html)
+
+
+class PlatformTokenRequest(BaseModel):
+    platform: str          # the LMS's LTI issuer (e.g. Moodle's wwwroot)
+    user_id: str           # the LMS's own user id; pseudonymised here, never stored
+    course_id: str
+    staff: bool = False
+
+
+@router.post("/platform/session-token")
+def platform_session_token(body: PlatformTokenRequest, c: Context = CTX, session=DB, actor: str = STAFF):
+    """For LMS plugins that embed the SDK in their own pages: mint the session token the page uses
+    to post its learner's events. The pseudonym matches what an LTI launch from the same platform
+    produces, so both paths land on one learner record. Only the platform API token may call this."""
+    if actor not in ("staff", "dev"):
+        raise HTTPException(403, "platform token required")
+    user = pseudonymize(f"{body.platform}|{body.user_id}", c.settings.pseudonym_key)
+    if not body.staff:
+        ensure_learner(session, c, user, body.course_id)
+    token = issue_learner_token(c, user, body.course_id, roles=["staff"] if body.staff else None)
+    return {"learner_id": user, "course_id": body.course_id, "token": token,
+            "expires_in": 4 * 3600}

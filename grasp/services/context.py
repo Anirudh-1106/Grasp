@@ -74,16 +74,30 @@ def db(request: Request) -> Iterator[Session]:
         session.close()
 
 
+def _session_claims(c: Context, token: str) -> dict | None:
+    import jwt
+    try:
+        return jwt.decode(token, c.settings.pseudonym_key + ":session", algorithms=["HS256"], issuer="grasp")
+    except jwt.PyJWTError:
+        return None
+
+
 def require_token(request: Request, authorization: str | None = Header(default=None)) -> str:
-    """Bearer-token auth for staff/platform calls. Disabled when GRASP_API_TOKEN is unset (dev only)."""
-    expected = request.app.state.ctx.settings.api_token
+    """Staff auth: the platform API token, or a session token minted for an instructor/mentor at
+    LTI launch. Disabled when GRASP_API_TOKEN is unset (dev only). Returns the actor name."""
+    c: Context = request.app.state.ctx
+    expected = c.settings.api_token
     if not expected:
         return "dev"
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "missing bearer token")
-    if not secrets.compare_digest(authorization.removeprefix("Bearer "), expected):
-        raise HTTPException(403, "invalid token")
-    return "staff"
+    token = authorization.removeprefix("Bearer ")
+    if secrets.compare_digest(token, expected):
+        return "staff"
+    claims = _session_claims(c, token)
+    if claims and "staff" in claims.get("roles", []):
+        return f"mentor:{claims['sub']}"
+    raise HTTPException(403, "invalid token")
 
 
 LEARNER_TOKEN_TTL_S = 4 * 3600
@@ -109,8 +123,7 @@ class Caller:
 
 
 def caller(request: Request, authorization: str | None = Header(default=None)) -> Caller:
-    """Staff bearer token, or a learner session token issued at LTI launch."""
-    import jwt
+    """Staff bearer token, or a session token issued at LTI launch (learner or staff role)."""
     c: Context = request.app.state.ctx
     token = authorization.removeprefix("Bearer ") if authorization and authorization.startswith("Bearer ") else None
     if not c.settings.api_token and token is None:
@@ -118,11 +131,10 @@ def caller(request: Request, authorization: str | None = Header(default=None)) -
     if token and c.settings.api_token and secrets.compare_digest(token, c.settings.api_token):
         return Caller("staff")
     if token:
-        try:
-            claims = jwt.decode(token, c.settings.pseudonym_key + ":session", algorithms=["HS256"], issuer="grasp")
-            return Caller("learner", claims["sub"], claims.get("course"))
-        except jwt.PyJWTError:
-            pass
+        claims = _session_claims(c, token)
+        if claims:
+            kind = "staff" if "staff" in claims.get("roles", []) else "learner"
+            return Caller(kind, claims["sub"], claims.get("course"))
     raise HTTPException(401, "authentication required")
 
 

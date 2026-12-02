@@ -188,3 +188,32 @@ def test_standalone_stage_app(tmp_path):
     ctx = build_context(Settings(database_url="sqlite://", llm_provider="scripted"), llm=ScriptedLLM(), model_dir=tmp_path)
     c = TestClient(create_detect_app(ctx))
     assert c.get("/health").json()["service"] == "grasp-detect"
+
+
+def test_platform_token_and_sdk_ingest(client):
+    r = client.post("/platform/session-token", json={"platform": ISS, "user_id": "42", "course_id": "C0"})
+    assert r.status_code == 200, r.text
+    tok, lid = r.json()["token"], r.json()["learner_id"]
+    page = TestClient(client.app)
+    page.headers["Authorization"] = f"Bearer {tok}"
+    # the learner token cannot mint tokens or reach staff endpoints
+    assert page.post("/platform/session-token", json={"platform": ISS, "user_id": "43", "course_id": "C0"}).status_code == 403
+    mine = {"actor": {"account": {"homePage": ISS, "name": lid}}, "verb": {"id": "http://adlnet.gov/expapi/verbs/answered"},
+            "object": {"id": "q1"}, "result": {"success": True},
+            "context": {"extensions": {"https://grasp.dev/xapi/ext/course": "C0", "https://grasp.dev/xapi/ext/skill": "s1"}}}
+    other = {**mine, "actor": {"account": {"homePage": ISS, "name": "someone-else"}}}
+    wrong_course = {**mine, "context": {"extensions": {"https://grasp.dev/xapi/ext/course": "C9"}}}
+    r = page.post("/xapi/statements", json=[mine, other, wrong_course])
+    assert r.status_code == 200, r.text
+    assert r.json()["stored"] == 1 and [x["index"] for x in r.json()["rejected"]] == [1, 2]
+    assert page.post("/xapi/statements", params={"pseudonymized": "false"}, json=[mine]).status_code == 403
+
+
+def test_staff_session_token_reaches_staff_endpoints(client):
+    tok = client.post("/platform/session-token",
+                      json={"platform": ISS, "user_id": "t1", "course_id": "C0", "staff": True}).json()["token"]
+    mentor = TestClient(client.app)
+    mentor.headers["Authorization"] = f"Bearer {tok}"
+    assert mentor.get("/dashboard/summary", params={"course_id": "C0"}).status_code == 200
+    # but only the platform token can mint session tokens
+    assert mentor.post("/platform/session-token", json={"platform": ISS, "user_id": "x", "course_id": "C0"}).status_code == 403

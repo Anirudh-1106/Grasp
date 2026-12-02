@@ -33,6 +33,9 @@ class Settings:
     lti_redirect_uri: str = field(default_factory=lambda: _env("LTI_REDIRECT_URI", "http://localhost:8000/lti/launch"))
     # Bearer token required on write APIs. Empty disables auth (local development only).
     api_token: str = field(default_factory=lambda: _env("API_TOKEN", ""))
+    # Origins allowed to call the API from a browser: the dashboard dev server and LMS pages that
+    # embed the SDK. Comma-separated.
+    cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "http://localhost:5173"))
 
 
 def get_settings() -> Settings:

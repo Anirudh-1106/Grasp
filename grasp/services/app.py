@@ -15,16 +15,21 @@ from fastapi.staticfiles import StaticFiles
 from grasp.services import dashboard, decide, deliver, detect, ingest, lti, privacy, prove
 from grasp.services.context import Context, make_app
 
-DASHBOARD_DIST = Path(__file__).resolve().parents[2] / "dashboard" / "dist"
+ROOT = Path(__file__).resolve().parents[2]
+DASHBOARD_DIST = ROOT / "dashboard" / "dist"
+SDK_DIST = ROOT / "sdk" / "dist"
 
 
 def create_app(context: Context | None = None) -> FastAPI:
     app = make_app("grasp", ingest.router, detect.router, decide.router, deliver.router, prove.router,
                    privacy.router, lti.router, dashboard.router, context=context)
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"],
-                       allow_headers=["*"])
+    origins = [o.strip() for o in app.state.ctx.settings.cors_origins.split(",") if o.strip()]
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"],
+                       allow_headers=["Authorization", "Content-Type"])
     if DASHBOARD_DIST.exists():
         app.mount("/app", StaticFiles(directory=DASHBOARD_DIST, html=True), name="dashboard")
+    if SDK_DIST.exists():
+        app.mount("/sdk", StaticFiles(directory=SDK_DIST), name="sdk")   # ES module for LMS pages
     return app
 
 
