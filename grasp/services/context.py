@@ -17,7 +17,8 @@ from grasp.db.models import Consent, Learner
 from grasp.deliver.checks import CheckService, TransferItem
 from grasp.deliver.llm import LLM, get_llm
 from grasp.deliver.misconception import MisconceptionDiagnoser
-from grasp.deliver.tutor import CourseIndex, TutorSession
+from grasp.deliver.tutor import CourseIndex, Problem, TutorSession
+from grasp.deliver.tutor.eval import PROBLEMS as DEFAULT_PROBLEMS
 from grasp.pipeline import Loop
 from grasp.privacy import Purpose
 from grasp.prove.randomize import assign
@@ -44,6 +45,8 @@ class Context:
     diagnoser: MisconceptionDiagnoser
     indexes: dict[str, CourseIndex] = field(default_factory=dict)
     tutor_sessions: dict[int, TutorSession] = field(default_factory=dict)
+    # Faculty-authored problems the tutor may run on. Answers never leave the server.
+    problems: dict[str, Problem] = field(default_factory=lambda: {p.problem_id: p for p in DEFAULT_PROBLEMS})
 
     def index_for(self, course_id: str) -> CourseIndex:
         return self.indexes.setdefault(course_id, CourseIndex())

@@ -117,6 +117,12 @@ def cmd_demo(a):
         db_path.unlink()
     settings = Settings(database_url=f"sqlite:///{db_path.as_posix()}")
     data = generate(SimConfig(n_learners=a.learners, n_institutions=1, n_weeks=10, seed=a.seed))
+    # Give the synthetic skills the names used by the tutor's problem bank and the check items.
+    from grasp.deliver.tutor.eval import PROBLEMS
+    rename = {f"S{k:02d}": p.skill_id for k, p in enumerate(PROBLEMS)}
+    for frame in (data.attempts, data.checks, data.skills):
+        if "skill_id" in frame:
+            frame["skill_id"] = frame["skill_id"].replace(rename)
     names = ["Asha", "Ravi", "Meera", "Kiran", "Arjun", "Divya", "Rahul", "Sneha", "Vikram", "Priya", "Nikhil", "Anjali"]
     client = TestClient(create_app(build_context(settings, model_dir=a.model_dir)))
     stmts = [event_to_statement(e).model_dump(mode="json") for e in to_events(data)]
@@ -138,7 +144,15 @@ def cmd_demo(a):
     plan = client.post("/decide/outreach", json={"course_id": "C0", "capacity": a.capacity}).json()
     print(f"proposed outreach: {len(plan['proposed'])}")
     print(json.dumps(client.get("/dashboard/summary", params={"course_id": "C0"}).json(), indent=2, default=str))
+    from grasp.services.context import issue_learner_token
+    rows = client.get("/dashboard/learners", params={"course_id": "C0"}).json()
+    pick = next((r for r in rows if r["arm"] == "treated" and r["struggling_skills"]),
+                next((r for r in rows if r["arm"] == "treated"), None))
     print(f"\nDemo database: {db_path}\nStart the API with:\n  GRASP_DATABASE_URL=sqlite:///{db_path.as_posix()} grasp serve")
+    print("Mentor dashboard:  http://localhost:8000/app/#/mentor?course=C0")
+    if pick:
+        tok = issue_learner_token(client.app.state.ctx, pick["learner_id"], "C0")
+        print(f"Learner view ({pick['display_name']}, valid 4 h):\n  http://localhost:8000/app/#/learner?course=C0&token={tok}")
 
 
 def cmd_serve(a):

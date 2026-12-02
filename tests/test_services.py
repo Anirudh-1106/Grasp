@@ -217,3 +217,27 @@ def test_staff_session_token_reaches_staff_endpoints(client):
     assert mentor.get("/dashboard/summary", params={"course_id": "C0"}).status_code == 200
     # but only the platform token can mint session tokens
     assert mentor.post("/platform/session-token", json={"platform": ISS, "user_id": "x", "course_id": "C0"}).status_code == 403
+
+
+def test_learner_home_and_bank_problems(client):
+    from grasp.services.context import issue_learner_token
+    treated, holdout = _treated_and_holdout(client)
+    me = TestClient(client.app)
+    me.headers["Authorization"] = f"Bearer {issue_learner_token(client.app_ctx, treated, 'C0')}"
+    home = me.get("/me")
+    assert home.status_code == 200, home.text
+    body = home.json()
+    assert body["grasp_features"] and body["suggested_problems"]
+    assert all("final_answer" not in p for p in body["suggested_problems"])
+    assert all("final_answer" not in p for p in me.get("/tutor/problems").json())
+    # learners may not supply their own problem; bank problems work
+    assert me.post("/tutor/sessions", json={"learner_id": treated, "problem": PROBLEM}).status_code == 403
+    r = me.post("/tutor/sessions", json={"learner_id": treated, "problem_id": "frac-add"})
+    assert r.status_code == 200, r.text
+    assert "3/4" not in r.json()["text"]
+    assert me.post("/tutor/sessions", json={"learner_id": treated, "problem_id": "nope"}).status_code == 404
+    if holdout:
+        other = TestClient(client.app)
+        other.headers["Authorization"] = f"Bearer {issue_learner_token(client.app_ctx, holdout, 'C0')}"
+        h = other.get("/me").json()
+        assert not h["grasp_features"] and h["suggested_problems"] == []

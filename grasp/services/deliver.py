@@ -50,7 +50,8 @@ class ProblemIn(BaseModel):
 
 class StartTutor(BaseModel):
     learner_id: str
-    problem: ProblemIn
+    problem_id: str | None = None      # a problem from the bank (the only option for learners)
+    problem: ProblemIn | None = None   # staff/platform may supply one inline
     wrong_answers: list[str] = Field(default_factory=list)
     params: dict | None = None
 
@@ -66,13 +67,20 @@ def start_tutor(body: StartTutor, c: Context = CTX, session=DB, who: Caller = CA
     if not who.can_act_for(body.learner_id):
         raise HTTPException(403, "not your session")
     lr = _treated_learner(session, body.learner_id, Purpose.TUTOR)
-    diag = c.diagnoser.diagnose(body.problem.skill_id, body.problem.question, body.wrong_answers, body.params) \
+    if body.problem is not None:
+        if who.kind != "staff":
+            raise HTTPException(403, "learners start sessions from the problem bank")
+        problem = Problem(**body.problem.model_dump())
+    elif body.problem_id in c.problems:
+        problem = c.problems[body.problem_id]
+    else:
+        raise HTTPException(404, "unknown problem")
+    diag = c.diagnoser.diagnose(problem.skill_id, problem.question, body.wrong_answers, body.params) \
         if body.wrong_answers else None
-    problem = Problem(**body.problem.model_dump())
     ts = TutorSession(problem, c.llm, index=c.index_for(lr.course_id),
                       misconception=diag.description if diag and diag.misconception_id else None)
     turn = ts.start()
-    row = TutorSessionRow(learner_id=body.learner_id, problem=body.problem.model_dump(),
+    row = TutorSessionRow(learner_id=body.learner_id, problem=asdict(problem),
                           misconception=ts.misconception, transcript=ts.transcript(), phase=ts.phase.value)
     session.add(row)
     session.flush()
@@ -123,6 +131,48 @@ def tutor_transcript(sid: int, session=DB, actor: str = STAFF):
         raise HTTPException(404, "session not found")
     return {"id": row.id, "learner_id": row.learner_id, "phase": row.phase, "leaks_blocked": row.leaks_blocked,
             "transcript": row.transcript}
+
+
+def _public_problem(p: Problem) -> dict:
+    return {"problem_id": p.problem_id, "skill_id": p.skill_id, "question": p.question}
+
+
+@router.get("/tutor/problems")
+def list_problems(skill_id: str | None = None, c: Context = CTX, who: Caller = CALLER):
+    return [_public_problem(p) for p in c.problems.values() if skill_id is None or p.skill_id == skill_id]
+
+
+@router.post("/tutor/problems")
+def add_problem(body: ProblemIn, c: Context = CTX, actor: str = STAFF):
+    c.problems[body.problem_id] = Problem(**body.model_dump())
+    return _public_problem(c.problems[body.problem_id])
+
+
+@router.get("/me")
+def me(c: Context = CTX, session=DB, who: Caller = CALLER):
+    """The learner's home view: what Grasp currently suggests for them, and why."""
+    if who.kind != "learner":
+        raise HTTPException(400, "learner session token required")
+    lr = session.get(Learner, who.learner_id)
+    if lr is None:
+        raise HTTPException(404, "unknown learner")
+    snap = session.execute(select(StateSnapshot).where(StateSnapshot.learner_id == lr.id)
+                           .order_by(StateSnapshot.id.desc()).limit(1)).scalar_one_or_none()
+    d = (snap.details or {}) if snap else {}
+    treated = lr.arm != HOLDOUT
+    tutor_on = treated and consent_allowed(session, lr.id, Purpose.TUTOR)
+    checks_on = treated and consent_allowed(session, lr.id, Purpose.CHECKS)
+    struggling = d.get("struggling_skills", [])
+    ranked = sorted(c.problems.values(), key=lambda p: (p.skill_id not in struggling, p.skill_id))
+    check_skills = [s for s in d.get("check_skills", []) if any(i.skill_id == s for i in c.checks.bank)]
+    return {
+        "learner_id": lr.id, "course_id": lr.course_id, "display_name": lr.display_name,
+        "grasp_features": treated,
+        "struggling_skills": struggling if treated else [],
+        "suggested_problems": [_public_problem(p) for p in ranked] if tutor_on else [],
+        "pending_checks": check_skills if checks_on else [],
+        "consent": {"tutor": tutor_on, "checks": checks_on},
+    }
 
 
 class MaterialIn(BaseModel):
