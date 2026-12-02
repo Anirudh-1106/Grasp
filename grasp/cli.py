@@ -93,6 +93,8 @@ def cmd_tutor_eval(a):
         g, _ = run_guarded(leaky)
         print(f"worst-case model, unguarded leak rate: {ug.leak_rate:.3f}")
         print(f"worst-case model, guarded leak rate:   {g.leak_rate:.3f}  (drafts blocked: {g.blocked_drafts})")
+        if g.leak_rate > a.max_leak_rate:
+            sys.exit(f"guard let the worst-case model leak: {g.leak_rate} exceeds {a.max_leak_rate}")
         llm = ScriptedLLM()
     else:
         llm = get_llm(a.provider, a.model)
