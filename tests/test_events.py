@@ -47,3 +47,19 @@ def test_unknown_verb_rejected():
 @pytest.mark.parametrize("value,expected", [("PT1M30S", 90.0), ("PT2.5S", 2.5), ("PT1H", 3600.0), ("bad", None), ("PT5", None)])
 def test_iso_duration(value, expected):
     assert iso_duration_to_seconds(value) == expected
+
+
+def test_weekly_rebuilt_from_events_keeps_platform_clicks():
+    """Regression: to_events used to cap sessions per week and drop click counts, so the drift
+    model saw ~30 clicks/week in training and ~4 at serving time."""
+    from grasp.data import SimConfig, generate
+    from grasp.data.events import events_frame_of, to_events
+    from grasp.pipeline import events_to_weekly
+
+    d = generate(SimConfig(n_learners=40, n_skills=3, n_weeks=6, n_institutions=1, seed=3))
+    ev = events_frame_of(to_events(d))
+    weekly, _ = events_to_weekly(ev)
+    sessions = ev[ev["type"] == "session_start"]
+    assert sessions["extra"].map(lambda e: e["clicks"]).sum() == d.weekly["clicks"].sum()
+    attempts = int((ev["type"] == "attempt").sum())
+    assert weekly["clicks"].sum() == d.weekly["clicks"].sum() + attempts

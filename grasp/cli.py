@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 
@@ -37,7 +38,12 @@ def cmd_train(a):
     reg = ModelRegistry(a.model_dir)
     synth = generate(SimConfig(n_learners=a.learners, seed=a.seed))
     attempts, checks = synth.attempts, synth.checks
-    learners, weekly = synth.learners, synth.weekly
+    learners = synth.learners
+    # Train drift on weekly activity rebuilt from events by the same function the services use,
+    # so there is no train/serve skew in how activity is counted.
+    from grasp.data.events import events_frame_of, to_events
+    from grasp.pipeline import events_to_weekly
+    weekly, _ = events_to_weekly(events_frame_of(to_events(synth)))
     source = "synthetic"
     if a.assistments:
         from grasp.data import load_assistments
@@ -125,10 +131,14 @@ def cmd_demo(a):
             frame["skill_id"] = frame["skill_id"].replace(rename)
     names = ["Asha", "Ravi", "Meera", "Kiran", "Arjun", "Divya", "Rahul", "Sneha", "Vikram", "Priya", "Nikhil", "Anjali"]
     client = TestClient(create_app(build_context(settings, model_dir=a.model_dir)))
-    stmts = [event_to_statement(e).model_dump(mode="json") for e in to_events(data)]
+    # Stop the stream mid-term: detection runs while there is still time to act, and the
+    # simulated end-of-term outcomes below are what the Evidence view compares.
+    events = to_events(data)
+    cutoff = min(e.timestamp for e in events) + timedelta(days=7 * a.week)
+    stmts = [event_to_statement(e).model_dump(mode="json") for e in events if e.timestamp < cutoff]
     for i in range(0, len(stmts), 5000):
         client.post("/xapi/statements", json=stmts[i:i + 5000]).raise_for_status()
-    from sqlalchemy import update
+    from sqlalchemy import select, update
 
     from grasp.db import session_factory
     from grasp.db.models import Learner
@@ -143,6 +153,24 @@ def cmd_demo(a):
     print(client.post("/detect/run", params={"course_id": "C0"}).json())
     plan = client.post("/decide/outreach", json={"course_id": "C0", "capacity": a.capacity}).json()
     print(f"proposed outreach: {len(plan['proposed'])}")
+    # Simulated end of term, so the Evidence view has something to show. Learners in the Grasp arm
+    # who were reached get their ground-truth uplift; everyone else draws from their baseline.
+    import numpy as np
+
+    from grasp.data.synthetic import simulate_pilot_outcome
+    reached = {p["learner_id"] for p in plan["proposed"]}
+    with S() as s:
+        arm = dict(s.execute(select(Learner.id, Learner.arm)).all())
+    lf = data.learners
+    treated = np.array([arm.get(i) == "treated" and i in reached for i in lf["learner_id"]], dtype=float)
+    drifted = simulate_pilot_outcome(lf, treated, seed=a.seed + 1)
+    rng = np.random.default_rng(a.seed + 2)
+    ability = lf["ability"].to_numpy() if "ability" in lf else np.zeros(len(lf))
+    score = np.clip(0.6 + 0.12 * ability + 0.03 * treated + rng.normal(0, 0.1, len(lf)), 0, 1)
+    outs = [{"learner_id": i, "completed": bool(1 - d), "unassisted_score": round(float(sc), 3),
+             "covariates": {"prior_gpa": round(float(3 + 0.4 * ab + rng.normal(0, 0.3)), 2)}}
+            for i, d, sc, ab in zip(lf["learner_id"], drifted, score, ability)]
+    client.post("/prove/outcomes", json=outs).raise_for_status()
     print(json.dumps(client.get("/dashboard/summary", params={"course_id": "C0"}).json(), indent=2, default=str))
     from grasp.services.context import issue_learner_token
     rows = client.get("/dashboard/learners", params={"course_id": "C0"}).json()
@@ -205,8 +233,9 @@ def main(argv=None):
     s = sub.add_parser("demo")
     s.add_argument("--db", default="grasp-demo.db")
     s.add_argument("--model-dir", default="models_store")
-    s.add_argument("--learners", type=int, default=300)
-    s.add_argument("--capacity", type=int, default=25)
+    s.add_argument("--learners", type=int, default=1000)
+    s.add_argument("--capacity", type=int, default=80)
+    s.add_argument("--week", type=int, default=6, help="term week the demo stops at")
     s.add_argument("--seed", type=int, default=21)
     s.set_defaults(fn=cmd_demo)
 

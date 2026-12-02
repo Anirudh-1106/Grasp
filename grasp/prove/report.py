@@ -76,6 +76,9 @@ of non-essential features. No state label is used for grades, admission, placeme
 """
 
 
+MIN_HOLDOUT = 100
+
+
 def pilot_report(df: pd.DataFrame, plan: PilotPlan, leak_rate: float | None = None) -> dict:
     """df: one row per learner with columns treated (0/1), completed (0/1), unassisted_score,
     plan.covariates and plan.subgroups."""
@@ -84,8 +87,17 @@ def pilot_report(df: pd.DataFrame, plan: PilotPlan, leak_rate: float | None = No
     for outcome in ["completed", "unassisted_score"]:
         d = df.dropna(subset=[outcome])
         Xo = d[covs].to_numpy(dtype=float) if covs else np.zeros((len(d), 1))
+        n, frac = len(d), float(1 - d["treated"].mean()) if len(d) else plan.holdout_fraction
+        # Power actually achieved with these group sizes: the smallest true effect this sample
+        # detects 80% of the time. Effects reported below it are not distinguishable from noise.
+        mde = (mde_binary(float(d[outcome].mean()), n, frac, plan.alpha) if outcome == "completed"
+               else mde_continuous(float(d[outcome].std()), n, frac, plan.alpha))
+        n_control = int((1 - d["treated"]).sum())
         prim.append({"unadjusted": diff_in_means(d[outcome], d["treated"], outcome).as_dict(),
-                     "adjusted": lin_adjusted(d[outcome], d["treated"], Xo, outcome).as_dict()})
+                     "adjusted": lin_adjusted(d[outcome], d["treated"], Xo, outcome).as_dict(),
+                     "achieved_mde": round(mde, 5),
+                     # Normal-approximation intervals get unreliable with few holdout learners.
+                     "small_holdout": n_control < MIN_HOLDOUT})
     p_adj = holm([p["adjusted"]["p_value"] for p in prim])
     for p, ph in zip(prim, p_adj):
         p["adjusted"]["p_holm"] = round(ph, 5)
@@ -97,12 +109,13 @@ def pilot_report(df: pd.DataFrame, plan: PilotPlan, leak_rate: float | None = No
                 t.insert(1, "outcome", outcome)
                 subgroup_tables.append(t)
     sub = pd.concat(subgroup_tables, ignore_index=True) if subgroup_tables else pd.DataFrame()
-    any_worse = bool(sub.get("made_worse", pd.Series(dtype=bool)).fillna(False).any())
+    any_worse = bool(sub["made_worse"].eq(True).any()) if "made_worse" in sub else False
     lift = any(p["adjusted"]["estimate"] > 0 and p["adjusted"]["p_holm"] < plan.alpha for p in prim)
     criteria = {
         "significant_primary_lift": lift,
         "no_subgroup_worse": not any_worse,
         "leak_rate_ok": None if leak_rate is None else leak_rate <= plan.leak_rate_ceiling,
     }
+    sub = sub.astype(object).where(sub.notna(), None)   # JSON has no NaN ("too few learners" rows)
     return {"primary": prim, "subgroups": sub.to_dict(orient="records"), "criteria": criteria,
             "success": lift and not any_worse and (criteria["leak_rate_ok"] in (True, None))}

@@ -30,10 +30,14 @@ def to_events(data: SyntheticData, learner_ids: list[str] | None = None, max_act
     for r in data.weekly[data.weekly["learner_id"].isin(keep)].itertuples(index=False):
         week_start = start + timedelta(days=7 * (int(r.week) - 1))
         n = int(min(r.clicks, max_activity_per_week)) if r.clicks > 0 else 0
+        # The week's platform clicks ride on its session events, so the weekly activity the
+        # services rebuild from events equals the frame the data came from.
+        share = np.diff(np.linspace(0, int(r.clicks), n + 1).round().astype(int)) if n else []
         for k in range(n):
             ts = week_start + timedelta(hours=float(rng.uniform(0, 160)))
             events.append(Event(learner_id=r.learner_id, course_id=r.course_id, type=EventType.SESSION_START,
-                                timestamp=ts.to_pydatetime(), session_id=f"{r.learner_id}-w{r.week}-{k}"))
+                                timestamp=ts.to_pydatetime(), session_id=f"{r.learner_id}-w{r.week}-{k}",
+                                extra={"clicks": int(share[k])}))
         for _ in range(int(r.deadlines_missed)):
             events.append(Event(learner_id=r.learner_id, course_id=r.course_id, type=EventType.DEADLINE_MISSED,
                                 timestamp=(week_start + timedelta(days=5)).to_pydatetime()))
@@ -42,3 +46,11 @@ def to_events(data: SyntheticData, learner_ids: list[str] | None = None, max_act
                                 timestamp=(week_start + timedelta(days=6)).to_pydatetime(), score=float(r.assessment_score)))
     events.sort(key=lambda e: e.timestamp)
     return events
+
+
+def events_frame_of(events: list[Event]) -> pd.DataFrame:
+    """The same frame `grasp.db.events_frame` returns, built from in-memory events."""
+    df = pd.DataFrame([e.model_dump() for e in events])
+    if not df.empty:
+        df["type"] = df["type"].map(lambda t: getattr(t, "value", t))
+    return df

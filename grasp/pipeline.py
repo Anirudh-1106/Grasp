@@ -56,6 +56,9 @@ def events_to_attempts(events: pd.DataFrame) -> pd.DataFrame:
     return a.drop(columns=["type", "extra", "score", "session_id"], errors="ignore").reset_index(drop=True)
 
 
+ACTIVITY_TYPES = ("attempt", "hint", "session_start", "video", "writing", "check")
+
+
 def events_to_weekly(events: pd.DataFrame, term_start: datetime | None = None) -> tuple[pd.DataFrame, int]:
     """Weekly activity per learner. Returns (weekly frame, current week)."""
     if events.empty:
@@ -68,8 +71,14 @@ def events_to_weekly(events: pd.DataFrame, term_start: datetime | None = None) -
         start = start.tz_localize("UTC")
     ev["week"] = ((ts - start).dt.days // 7 + 1).clip(lower=1)
     now_week = int(ev["week"].max())
+    # Activity = learner-initiated events. A session event that carries the platform's own click
+    # count (LMS logs, the synthetic generator) counts as those clicks; any other event counts once.
+    extra = ev["extra"] if "extra" in ev else pd.Series([None] * len(ev), index=ev.index)
+    reported = extra.map(lambda e: e.get("clicks") if isinstance(e, dict) else None)
+    ev["activity"] = np.where(ev["type"].isin(ACTIVITY_TYPES),
+                              np.where((ev["type"] == "session_start") & reported.notna(), reported.fillna(0), 1), 0)
     g = ev.groupby(["learner_id", "course_id", "week"])
-    weekly = g.size().rename("clicks").to_frame()
+    weekly = g["activity"].sum().rename("clicks").to_frame()
     weekly["sessions"] = g["session_id"].nunique()
     weekly["deadlines_missed"] = ev[ev["type"] == "deadline_missed"].groupby(["learner_id", "course_id", "week"]).size()
     weekly["assessment_score"] = ev[ev["type"] == "assessment"].groupby(["learner_id", "course_id", "week"])["score"].mean()

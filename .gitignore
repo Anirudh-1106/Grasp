@@ -16,3 +16,4 @@ mlruns/
 coverage/
 build-test/
 models_store/
+.playwright-mcp/
