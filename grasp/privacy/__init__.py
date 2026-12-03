@@ -31,12 +31,27 @@ class Purpose(str, Enum):
 
 
 NON_ESSENTIAL = {Purpose.TUTOR, Purpose.CHECKS, Purpose.RESEARCH, Purpose.FEDERATED}
+# Off until the learner turns them on (DPDP: consent by clear affirmative action). The tutor and
+# checks are part of the course's support and are on by default, with a switch to turn them off.
+OPT_IN = {Purpose.RESEARCH, Purpose.FEDERATED}
+
+
+def consent_default(purpose: Purpose) -> bool:
+    """What applies when the learner has made no choice for this purpose."""
+    return purpose not in OPT_IN
+
+
+def consent_decision(purpose: Purpose, recorded: bool | None, is_minor: bool) -> bool:
+    """The single consent rule, used by the API, the FL client and the in-memory registry."""
+    if is_minor and purpose == Purpose.RESEARCH:
+        return False          # no research use of minors' data beyond the educational purpose
+    return consent_default(purpose) if recorded is None else recorded
 
 
 @dataclass
 class ConsentRecord:
     learner_id: str
-    granted: dict[Purpose, bool] = field(default_factory=lambda: {p: True for p in Purpose})
+    granted: dict[Purpose, bool] = field(default_factory=dict)
     is_minor: bool = False
     history: list[tuple[datetime, Purpose, bool]] = field(default_factory=list)
 
@@ -60,9 +75,7 @@ class ConsentRegistry:
 
     def allowed(self, learner_id: str, purpose: Purpose) -> bool:
         rec = self.get(learner_id)
-        if rec.is_minor and purpose == Purpose.RESEARCH:
-            return False      # no research use of minors' data beyond the educational purpose
-        return rec.granted.get(purpose, False)
+        return consent_decision(purpose, rec.granted.get(purpose), rec.is_minor)
 
 
 @dataclass(frozen=True)
@@ -79,4 +92,4 @@ class RetentionPolicy:
         return now - timedelta(days=days)
 
 
-__all__ = ["pseudonymize", "Purpose", "NON_ESSENTIAL", "ConsentRecord", "ConsentRegistry", "RetentionPolicy"]
+__all__ = ["pseudonymize", "Purpose", "NON_ESSENTIAL", "OPT_IN", "consent_default", "consent_decision", "ConsentRecord", "ConsentRegistry", "RetentionPolicy"]

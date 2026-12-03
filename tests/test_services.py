@@ -246,6 +246,9 @@ def test_learner_home_and_bank_problems(client):
     assert home.status_code == 200, home.text
     body = home.json()
     assert body["grasp_features"] and body["suggested_problems"]
+    assert body["consent"] == {"tutor": True, "checks": True, "research": False, "federated": False}
+    assert me.post("/consent", json={"learner_id": treated, "purpose": "federated", "granted": True}).status_code == 200
+    assert me.get("/me").json()["consent"]["federated"] is True
     assert all("final_answer" not in p for p in body["suggested_problems"])
     assert all("final_answer" not in p for p in me.get("/tutor/problems").json())
     # learners may not supply their own problem; bank problems work

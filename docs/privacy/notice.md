@@ -47,7 +47,7 @@ By a code made from your account with a secret key. Grasp does not store your na
 
 ## Your choices and rights
 
-- **Turn features off, any time.** You can switch off the tutor, the checks, use of de-identified totals in research, and contributing to the shared model.
+- **Choose, any time.** The tutor and the checks are on until you switch them off. Use of de-identified totals in research, and contributing to the shared model, stay off unless you switch them on. Learners under 18 are never included in research.
 - **See and download your data.** Use the learner view (*Download my data*).
 - **Ask why.** Any prompt you saw has an explanation (*Why you're seeing this*).
 - **Correction or erasure.** Ask [contact].

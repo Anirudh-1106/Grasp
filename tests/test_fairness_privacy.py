@@ -67,6 +67,21 @@ def test_consent_registry():
         reg.set("L1", Purpose.ESSENTIAL, False)
     reg.get("L2").is_minor = True
     assert not reg.allowed("L2", Purpose.RESEARCH)
+    reg.set("L2", Purpose.RESEARCH, True)
+    assert not reg.allowed("L2", Purpose.RESEARCH)        # minors: never research, even if ticked
+
+
+def test_consent_defaults():
+    """Research and federated training are opt-in; tutor and checks are on until switched off."""
+    from grasp.privacy import consent_decision
+    reg = ConsentRegistry()
+    assert reg.allowed("L1", Purpose.TUTOR) and reg.allowed("L1", Purpose.CHECKS)
+    assert not reg.allowed("L1", Purpose.RESEARCH) and not reg.allowed("L1", Purpose.FEDERATED)
+    reg.set("L1", Purpose.FEDERATED, True)
+    assert reg.allowed("L1", Purpose.FEDERATED)
+    # The case that used to slip through: a minor with no recorded choice.
+    assert consent_decision(Purpose.RESEARCH, None, is_minor=True) is False
+    assert consent_decision(Purpose.RESEARCH, True, is_minor=False) is True
 
 
 def test_retention_cutoffs():

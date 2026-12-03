@@ -23,7 +23,7 @@ from grasp.deliver.misconception import MisconceptionDiagnoser
 from grasp.deliver.tutor import CourseIndex, Problem, TutorSession
 from grasp.deliver.tutor.eval import PROBLEMS as DEFAULT_PROBLEMS
 from grasp.pipeline import Loop
-from grasp.privacy import Purpose
+from grasp.privacy import Purpose, consent_decision
 from grasp.prove.randomize import assign
 from grasp.registry import ModelRegistry
 
@@ -161,13 +161,8 @@ def ensure_learner(session: Session, c: Context, learner_id: str, course_id: str
 
 def consent_allowed(session: Session, learner_id: str, purpose: Purpose) -> bool:
     row = session.execute(select(Consent).where(Consent.learner_id == learner_id, Consent.purpose == purpose.value)).scalar_one_or_none()
-    if row is None:
-        return True   # default per the institution's notice; non-essential purposes can be switched off
-    if purpose == Purpose.RESEARCH:
-        lr = session.get(Learner, learner_id)
-        if lr is not None and lr.is_minor:
-            return False
-    return row.granted
+    lr = session.get(Learner, learner_id)
+    return consent_decision(purpose, None if row is None else row.granted, bool(lr is not None and lr.is_minor))
 
 
 def retention_loop(c: Context, stop: threading.Event) -> None:

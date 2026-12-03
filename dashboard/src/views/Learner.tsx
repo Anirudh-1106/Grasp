@@ -196,7 +196,7 @@ const CHOICES: { purpose: string; label: string; key?: "tutor" | "checks" }[] = 
 
 function Privacy({ me, onChange }: { me: Me; onChange: () => void }) {
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [state, setState] = useState<Record<string, boolean>>({ tutor: me.consent.tutor, checks: me.consent.checks, research: true, federated: true });
+  const [state, setState] = useState<Record<string, boolean>>({ ...me.consent });
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => { api.get<Notice>("/privacy/notice").then(setNotice).catch(() => setNotice(null)); }, []);
 

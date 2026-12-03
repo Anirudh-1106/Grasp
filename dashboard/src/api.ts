@@ -128,7 +128,7 @@ export interface Me {
   struggling_skills: string[];
   suggested_problems: { problem_id: string; skill_id: string; question: string }[];
   pending_checks: string[];
-  consent: { tutor: boolean; checks: boolean };
+  consent: { tutor: boolean; checks: boolean; research: boolean; federated: boolean };
 }
 
 export interface TutorTurn {

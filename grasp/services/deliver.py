@@ -171,7 +171,10 @@ def me(c: Context = CTX, session=DB, who: Caller = CALLER):
         "struggling_skills": struggling if treated else [],
         "suggested_problems": [_public_problem(p) for p in ranked] if tutor_on else [],
         "pending_checks": check_skills if checks_on else [],
-        "consent": {"tutor": tutor_on, "checks": checks_on},
+        # Every switch the learner can flip, as the server will apply it.
+        "consent": {"tutor": tutor_on, "checks": checks_on,
+                    "research": consent_allowed(session, lr.id, Purpose.RESEARCH),
+                    "federated": consent_allowed(session, lr.id, Purpose.FEDERATED)},
     }
 
 

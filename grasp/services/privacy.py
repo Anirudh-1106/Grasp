@@ -29,7 +29,8 @@ NOTICE = {
                  "Helping your mentor decide who to check in with"],
     "never_used_for": ["Grades, admission, placement or progression decisions", "Cheating or misconduct decisions"],
     "retention": "Raw activity is deleted after 180 days; summaries are kept for up to 3 years.",
-    "your_choices": "You can turn off the tutor, the checks, research use and federated training at any time.",
+    "your_choices": ("The tutor and the checks are on until you turn them off. Research use and helping train "
+                     "the shared model stay off unless you turn them on. You can change any of these at any time."),
 }
 
 

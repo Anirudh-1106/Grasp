@@ -33,5 +33,6 @@ These documents support an institution deploying Grasp under India's Digital Per
 | Item | What the institution must do |
 |---|---|
 | **Learners under 18** | DPDP s.9 requires verifiable parental consent and restricts tracking and behavioural monitoring of children. Grasp marks minors (`is_minor`) and keeps them out of research use. Deploying to under-18 cohorts needs legal review of s.9 and any exemption available to educational institutions under the Rules, before launch. |
-| **Federated training consent** | The production FL client must exclude learners who withdrew the `federated` purpose: filter with `consent_allowed(session, id, Purpose.FEDERATED)` when building local training data. The repository's FL code runs on simulated institutions. |
+| **Consent defaults** | `research` and `federated` are opt-in: no recorded choice means no. `tutor` and `checks` are on until the learner switches them off. One function, `consent_decision` in `grasp/privacy`, applies this rule for the API, the FL client and both learner apps. Minors are never used for research. |
+| **Federated training** | `grasp fl-client` builds its training set with `grasp.fl.institution.institution_dataset`. It admits only learners with recorded `federated` consent and a known outcome, and leaves out minors unless `--include-minors` is passed (which needs verifiable parental consent). |
 | **Data Protection Board contact** | Fill in the breach runbook's contact list. |
