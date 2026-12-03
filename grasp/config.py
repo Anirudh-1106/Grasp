@@ -31,6 +31,11 @@ class Settings:
     lti_jwks_url: str = field(default_factory=lambda: _env("LTI_JWKS_URL", ""))
     lti_auth_login_url: str = field(default_factory=lambda: _env("LTI_AUTH_LOGIN_URL", ""))
     lti_redirect_uri: str = field(default_factory=lambda: _env("LTI_REDIRECT_URI", "http://localhost:8000/lti/launch"))
+    # PEM file with the tool's LTI signing key. Unset: one key is generated and kept in the database.
+    lti_private_key_file: str = field(default_factory=lambda: _env("LTI_PRIVATE_KEY_FILE", ""))
+    # How often the API process runs the retention purge in the background. 0 disables it (run
+    # `grasp retention` from cron instead).
+    retention_interval_hours: float = field(default_factory=lambda: float(_env("RETENTION_INTERVAL_HOURS", "24")))
     # Bearer token required on write APIs. Empty disables auth (local development only).
     api_token: str = field(default_factory=lambda: _env("API_TOKEN", ""))
     # Origins allowed to call the API from a browser: the dashboard dev server and LMS pages that

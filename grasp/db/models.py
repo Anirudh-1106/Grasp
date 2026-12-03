@@ -131,3 +131,23 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(64))
     target: Mapped[str | None] = mapped_column(String(128), nullable=True)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class LTILaunchState(Base):
+    """OIDC state and nonce between /lti/login and /lti/launch. Kept in the database, not in
+    process memory, so any replica can finish a launch another one started."""
+
+    __tablename__ = "lti_states"
+    state: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LTIKey(Base):
+    """The tool's RS256 signing key, shared by every replica (unless GRASP_LTI_PRIVATE_KEY_FILE is set)."""
+
+    __tablename__ = "lti_keys"
+    kid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    private_pem: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

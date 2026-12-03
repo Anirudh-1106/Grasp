@@ -8,8 +8,10 @@ the browser to the dashboard (staff) or the learner view with a short-lived sess
 
 from __future__ import annotations
 
+import hashlib
 import secrets
-import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
 import jwt
@@ -18,9 +20,11 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 
 from grasp.db import audit
-from grasp.db.models import Learner
+from grasp.db.models import Learner, LTIKey, LTILaunchState
 from grasp.privacy import pseudonymize
 from grasp.services.context import CTX, DB, STAFF, Context, ensure_learner, issue_learner_token
 
@@ -32,42 +36,73 @@ _STATE_TTL_S = 600
 
 
 class LTIState:
-    """Short-lived state/nonce store. Use Redis or the DB when running more than one replica."""
+    """State/nonce store and signing key, both in the database so every replica agrees.
 
-    def __init__(self):
-        self.pending: dict[str, tuple[str, float]] = {}
-        self.used_nonces: set[str] = set()
-        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    A state is single-use: consuming it flips `used` in one conditional UPDATE, so two replicas
+    racing on the same launch cannot both succeed. Nonces are unique, which blocks replays."""
+
+    def __init__(self, SessionLocal, key_file: str = ""):
+        self.SessionLocal = SessionLocal
+        key = self._load_key(key_file)
         self.private_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                              serialization.NoEncryption())
-        self.kid = secrets.token_hex(8)
         self.public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True) | {
             "kid": self.kid, "alg": "RS256", "use": "sig"}
         self.jwk_client = None   # set lazily from settings, or injected in tests
 
+    def _load_key(self, key_file: str):
+        if key_file:
+            pem = Path(key_file).read_bytes()
+            self.kid = hashlib.sha256(pem).hexdigest()[:16]
+            return serialization.load_pem_private_key(pem, password=None)
+        with self.SessionLocal() as db:
+            row = db.execute(select(LTIKey).order_by(LTIKey.created_at, LTIKey.kid)).scalars().first()
+            if row is None:
+                key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+                pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()).decode()
+                db.add(LTIKey(kid=secrets.token_hex(8), private_pem=pem))
+                try:
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()
+                # Another replica may have inserted first: everyone uses the oldest key.
+                row = db.execute(select(LTIKey).order_by(LTIKey.created_at, LTIKey.kid)).scalars().first()
+            self.kid = row.kid
+            return serialization.load_pem_private_key(row.private_pem.encode(), password=None)
+
     def new(self) -> tuple[str, str]:
-        now = time.time()
-        self.pending = {s: v for s, v in self.pending.items() if v[1] > now}
+        now = datetime.now(timezone.utc)
         state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
-        self.pending[state] = (nonce, now + _STATE_TTL_S)
+        with self.SessionLocal() as db:
+            db.execute(delete(LTILaunchState).where(LTILaunchState.expires_at < now - timedelta(days=1)))
+            db.add(LTILaunchState(state=state, nonce=nonce, expires_at=now + timedelta(seconds=_STATE_TTL_S)))
+            db.commit()
         return state, nonce
 
     def consume(self, state: str) -> str:
-        item = self.pending.pop(state, None)
-        if item is None or item[1] < time.time():
-            raise HTTPException(400, "invalid or expired state")
-        return item[0]
+        now = datetime.now(timezone.utc)
+        with self.SessionLocal() as db:
+            claimed = db.execute(update(LTILaunchState)
+                                 .where(LTILaunchState.state == state, LTILaunchState.used.is_(False),
+                                        LTILaunchState.expires_at > now)
+                                 .values(used=True)).rowcount
+            db.commit()
+            row = db.get(LTILaunchState, state) if claimed == 1 else None
+            if row is None:
+                raise HTTPException(400, "invalid or expired state")
+            return row.nonce
 
 
-def _lti(request: Request) -> LTIState:
+def _lti(request: Request, c: Context) -> LTIState:
     if not hasattr(request.app.state, "lti"):
-        request.app.state.lti = LTIState()
+        request.app.state.lti = LTIState(c.SessionLocal, c.settings.lti_private_key_file)
     return request.app.state.lti
 
 
 @router.get("/lti/jwks")
-def jwks(request: Request):
-    return {"keys": [_lti(request).public_jwk]}
+def jwks(request: Request, c: Context = CTX):
+    return {"keys": [_lti(request, c).public_jwk]}
 
 
 @router.api_route("/lti/login", methods=["GET", "POST"])
@@ -80,7 +115,7 @@ async def login(request: Request, c: Context = CTX):
         raise HTTPException(400, "unknown issuer")
     if params.get("client_id") and params["client_id"] != s.lti_client_id:
         raise HTTPException(400, "unknown client_id")
-    state, nonce = _lti(request).new()
+    state, nonce = _lti(request, c).new()
     query = {
         "scope": "openid", "response_type": "id_token", "response_mode": "form_post", "prompt": "none",
         "client_id": s.lti_client_id, "redirect_uri": params.get("target_link_uri") or s.lti_redirect_uri,
@@ -92,7 +127,7 @@ async def login(request: Request, c: Context = CTX):
 
 
 def verify_id_token(request: Request, c: Context, id_token: str, nonce: str) -> dict:
-    lti = _lti(request)
+    lti = _lti(request, c)
     if lti.jwk_client is None:
         if not c.settings.lti_jwks_url:
             raise HTTPException(500, "LTI not configured")
@@ -103,9 +138,8 @@ def verify_id_token(request: Request, c: Context, id_token: str, nonce: str) -> 
                             issuer=c.settings.lti_issuer, options={"require": ["exp", "iat", "sub", "nonce"]})
     except jwt.PyJWTError as exc:
         raise HTTPException(401, f"invalid id_token: {exc}") from exc
-    if claims["nonce"] != nonce or claims["nonce"] in lti.used_nonces:
-        raise HTTPException(401, "nonce mismatch or replay")
-    lti.used_nonces.add(claims["nonce"])
+    if claims["nonce"] != nonce:
+        raise HTTPException(401, "nonce mismatch")
     if claims.get(LTI + "version") != "1.3.0":
         raise HTTPException(400, "unsupported LTI version")
     if claims.get(LTI + "message_type") != "LtiResourceLinkRequest":
@@ -117,7 +151,7 @@ def verify_id_token(request: Request, c: Context, id_token: str, nonce: str) -> 
 
 @router.post("/lti/launch")
 def launch(request: Request, id_token: str = Form(...), state: str = Form(...), c: Context = CTX, session=DB):
-    nonce = _lti(request).consume(state)
+    nonce = _lti(request, c).consume(state)
     claims = verify_id_token(request, c, id_token, nonce)
     course = (claims.get(LTI + "context") or {}).get("id") or "unknown-course"
     roles = claims.get(LTI + "roles", [])
