@@ -38,7 +38,25 @@ The browser gets only the pseudonymous id and a 4-hour session token. That token
 
    Then copy the platform's issuer, client id, auth URL and keyset URL into the server's `GRASP_LTI_*` settings.
 
+**Network security.** By default Moodle refuses outgoing requests to private addresses (10.x, 172.16–31.x, 192.168.x, localhost) and to ports other than 80 and 443 (*Site administration > General > Security > HTTP security*). Serve Grasp over HTTPS on port 443 behind the reverse proxy the deployment guide describes. If it sits on an internal address, add that host to the allowed list rather than switching the checks off. Until then the plugin's requests fail quietly, and Moodle's task log shows the retries.
+
 Supports Moodle 4.1 to 4.5. Moodle 4.4+ uses the output hook in `db/hooks.php`; older versions use `local_grasp_before_footer()`.
+
+## Tests
+
+CI installs Moodle 4.1 and 4.5 with this plugin on PostgreSQL (via [moodle-plugin-ci](https://moodlehq.github.io/moodle-plugin-ci/)), runs the Moodle code checker and plugin validation, then runs the PHPUnit tests in `tests/`:
+- statement shapes;
+- the per-course switch;
+- chunked sending, and retry when the server is unreachable;
+- the session-token cache;
+- observers queueing work only in enabled courses;
+- the deadline scan honouring submissions, extensions and overrides.
+
+To run them in your own Moodle checkout:
+
+```
+vendor/bin/phpunit --testsuite local_grasp_testsuite
+```
 
 ## Privacy
 

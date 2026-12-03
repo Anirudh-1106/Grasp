@@ -1,10 +1,24 @@
 <?php
 // This file is part of the Grasp Moodle integration.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 /**
  * Scheduled task: report assignment deadlines that passed without a submission.
  *
  * @package    local_grasp
+ * @copyright  2026 Grasp contributors
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 
@@ -12,8 +26,6 @@ namespace local_grasp\task;
 
 use local_grasp\client;
 use local_grasp\statements;
-
-defined('MOODLE_INTERNAL') || die();
 
 /**
  * Looks at assignments due since the last run, in enabled courses, and reports each enrolled
@@ -34,17 +46,31 @@ class report_deadlines extends \core\task\scheduled_task {
      * Run.
      */
     public function execute() {
-        global $DB;
         $client = new client();
         if (!get_config('local_grasp', 'deadlines') || !$client->configured()) {
             return;
         }
         $now = time();
         $since = (int) (get_config('local_grasp', 'deadlines_lastrun') ?: $now - DAYSECS);
+        $out = self::collect($since, $now);
+        if ($out && !$client->send_statements($out)) {
+            throw new \moodle_exception('Grasp server unreachable; will retry');
+        }
+        set_config('deadlines_lastrun', $now, 'local_grasp');
+    }
+
+    /**
+     * Missed-deadline statements for assignments in enabled courses due in (since, now].
+     *
+     * @param int $since
+     * @param int $now
+     * @return array
+     */
+    public static function collect(int $since, int $now): array {
+        global $DB;
         $courses = array_filter(array_map('intval', explode(',', (string) get_config('local_grasp', 'courses'))));
         if (!$courses) {
-            set_config('deadlines_lastrun', $now, 'local_grasp');
-            return;
+            return [];
         }
         [$insql, $params] = $DB->get_in_or_equal($courses, SQL_PARAMS_NAMED);
         $params += ['since' => $since, 'now' => $now];
@@ -78,9 +104,6 @@ class report_deadlines extends \core\task\scheduled_task {
                 $out[] = statements::deadline_missed((int) $uid, (int) $a->course, $url, (int) $a->duedate);
             }
         }
-        if ($out && !$client->send_statements($out)) {
-            throw new \moodle_exception('Grasp server unreachable; will retry');
-        }
-        set_config('deadlines_lastrun', $now, 'local_grasp');
+        return $out;
     }
 }
