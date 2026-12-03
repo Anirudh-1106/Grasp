@@ -30,7 +30,7 @@ All stages are FastAPI routers in [grasp/services/](../grasp/services/). `grasp 
 | deliver | `/tutor/*`, `/checks*`, `/copilot/{id}/draft`, `/me` | Holdout learners get 403. Consent is checked per purpose. Problems and answers stay server-side. |
 | prove | `/prove/*` | Assignment, balance, outcomes upload, report, pre-registration. |
 | privacy | `/privacy/notice`, `/consent`, `/learners/{id}/why`, `/learners/{id}/data`, `DELETE /learners/{id}`, `/admin/retention/run` | DPDP rights. |
-| lti | `/lti/login`, `/lti/launch`, `/lti/jwks`, `/platform/session-token` | LTI 1.3 OIDC. The token travels in the URL fragment and is moved to sessionStorage. |
+| lti | `/lti/login`, `/lti/launch`, `/lti/jwks`, `/platform/session-token` | LTI 1.3 OIDC. State, nonce and the tool's signing key are in the database (`lti_states`, `lti_keys`), so any replica can finish a launch another started. A state is claimed with one conditional `UPDATE`, which makes replays fail even across replicas. The session token travels in the URL fragment and is moved to sessionStorage. |
 
 ## Authentication
 
@@ -65,6 +65,8 @@ The data store is PostgreSQL 16:
 
 SQLite serves local development and tests.
 
+**Retention.** `run_retention` applies all four windows in one audited pass: raw events (180 days by default), tutor transcripts (1 year), state snapshots (3 years) and the audit log (7 years). The gateway and ingest apps run it in a background thread at startup and then every `GRASP_RETENTION_INTERVAL_HOURS`. `grasp retention` runs it once, for cron. The deletes are idempotent, so replicas running it at the same time is harmless.
+
 Model artefacts live in `GRASP_MODEL_DIR`. They can optionally be logged to MLflow.
 
 ## Tutor guardrails
@@ -92,4 +94,13 @@ The `/prove/report` endpoint re-checks every delivered turn, so the production l
 - DP-SGD, with per-sample gradients from `torch.func` and an RDP accountant for the sampled Gaussian mechanism.
 - Secure aggregation with X25519 pairwise masks in uint64 fixed point.
 
-[flower_app.py](../grasp/fl/flower_app.py) adapts these to Flower and Opacus for a real multi-site run.
+[flower_app.py](../grasp/fl/flower_app.py) adapts these to Flower and Opacus for a real multi-site run:
+
+- **The coordinator, `grasp fl-server`,** runs FedAvg or FedProx. It reports the clients' weighted AUC and the largest ε any client has spent, and it never sees learner rows.
+- **Each institution runs `grasp fl-client`,** which builds its training set from its own database with [institution.py](../grasp/fl/institution.py):
+  - it admits only learners with a recorded `federated` consent and a known outcome;
+  - it leaves out minors unless `--include-minors` is passed;
+  - it uses the same `events_to_weekly` features as serving.
+- **Record-level DP.** With `--epsilon`, the client wraps its model with Opacus once for the whole run, so the budget covers every round it joins.
+
+This path has been run end to end locally over gRPC: one coordinator, two institutions, one of them with ε = 4.

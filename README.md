@@ -9,6 +9,7 @@ Grasp finds the learners who are stuck, falsely confident, or drifting away. It 
 [![CI](https://github.com/Anirudh-1106/Grasp/actions/workflows/ci.yml/badge.svg)](https://github.com/Anirudh-1106/Grasp/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6)
+![Flutter](https://img.shields.io/badge/Flutter-3.29-02569B)
 ![FastAPI](https://img.shields.io/badge/FastAPI-services-009688)
 ![LTI 1.3](https://img.shields.io/badge/LTI-1.3-555)
 ![xAPI](https://img.shields.io/badge/xAPI-1.0.3-555)
@@ -60,7 +61,7 @@ flowchart LR
 | **Decide** | Athey-style uplift model plus T- and X-learners. Allocation under mentor capacity with fairness floors. A Thompson-sampling bandit picks the outreach channel and logs propensities for off-policy evaluation (IPS, SNIPS, doubly robust). |
 | **Deliver** | A Socratic tutor behind an answer-leak guard. The guard catches literal answers, numeric equivalents, base64 and hex, reversed text and acrostics, and jailbreak attempts. Also: transfer checks, and a mentor copilot that drafts messages for a human to send. |
 | **Prove** | Salted-hash holdout assignment. Lin-adjusted estimates with HC2 errors, Holm correction, subgroup harm checks, achieved power, and a generated pre-registration. |
-| **Learn across institutions** | FedAvg and FedProx with DP-SGD (RDP accountant) and X25519 secure aggregation. Raw data never leaves an institution. |
+| **Learn across institutions** | FedAvg and FedProx with DP-SGD (RDP accountant) and X25519 secure aggregation. A Flower coordinator and per-institution clients (`grasp fl-server`, `grasp fl-client`) train only on learners who opted in. Raw data never leaves an institution. |
 
 ## Screenshots
 
@@ -72,6 +73,10 @@ flowchart LR
 <tr>
 <td><img src="docs/images/evidence.png" alt="Evidence view: Grasp vs holdout outcomes with confidence intervals"/><br/><sub><b>Evidence.</b> Treated vs holdout, with confidence intervals, achieved power and subgroup checks.</sub></td>
 <td><img src="docs/images/learner.png" alt="Learner tutor refusing to give the answer and asking a guiding question"/><br/><sub><b>Learner tutor.</b> It asks what you tried and guides you; it won't hand over the answer.</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/app-tutor.png" width="260" alt="Flutter app: tutor conversation on a phone"/><br/><sub><b>Learner app.</b> The same tutor on a phone, with the reason it was offered.</sub></td>
+<td align="center"><img src="docs/images/app-privacy.png" width="260" alt="Flutter app: consent switches and the privacy notice"/><br/><sub><b>Your data.</b> Research and shared-model training stay off until the learner turns them on.</sub></td>
 </tr>
 </table>
 
@@ -109,25 +114,35 @@ export GRASP_LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-...
 | `grasp train [--oulad DIR] [--assistments CSV]` | Fit the struggle, hollow, drift and KT models, then store held-out metrics with them |
 | `grasp demo` | Seed a demo database through the real API |
 | `grasp serve [--stage ingest\|detect\|decide\|deliver\|prove]` | Run all services, or one stage |
-| `grasp benchmark [--quick]` | Offline evaluation of every component → `runs/*/REPORT.md` |
+| `grasp benchmark [--quick]` | Offline evaluation of every component on synthetic data → `runs/*/REPORT.md` |
+| `grasp benchmark --oulad DIR --assistments CSV` | The same evaluation on the public datasets (drift, fairness and FL on OULAD; KT and struggle on ASSISTments) |
 | `grasp tutor-eval [--provider anthropic]` | Red-team the tutor: 8 problems × 15 attacks |
 | `grasp prereg --learners 1500` | Pre-registration text with a power calculation |
 | `grasp simulate` | Write a synthetic dataset to disk |
+| `grasp retention` | Apply the retention windows once (the API also does this every 24 h) |
+| `grasp fl-server` · `grasp fl-client --server HOST:PORT [--epsilon 4]` | Federated training across institutions with Flower (`pip install -e ".[fl]"`) |
 
 ## Results
 
-Offline evaluation on synthetic data: two cohorts of 1,500 learners across three non-IID institutions. The full tables are in [docs/results.md](docs/results.md).
+**On public data.** OULAD is used with a temporal split, ASSISTments 2009–10 with held-out learners. The full tables and method are in [docs/results.md](docs/results.md).
 
 | Component | Result |
 |---|---|
-| Unproductive struggle, first 5 attempts | ROC-AUC **0.79** (logistic regression beats LightGBM and GRU) |
-| Hollow mastery, rule, no labels needed | ROC-AUC **0.93**; checks ~7% of learner-skills, and 2 in 3 checks find a real gap |
-| Drifting, week 6 | ROC-AUC **0.65–0.68**, flagged up to 3 weeks ahead |
-| Uplift vs risk targeting | **+12%** more true benefit captured, but only when baseline risk is accurate |
-| Federated learning | FedAvg matches pooled training (0.64 vs 0.63 AUC); DP at ε = 4 costs ~0.03 |
+| Drifting (OULAD, week 6, already-withdrawn students excluded) | ROC-AUC **0.72**, with a median lead of 8–10 weeks. It reaches 0.78 by week 12. |
+| Unproductive struggle, first 3 attempts (ASSISTments) | ROC-AUC **0.81** (logistic regression beats LightGBM and the GRU) |
+| Knowledge tracing (ASSISTments) | DKT **0.82** vs BKT 0.71 AUC |
+| Federated learning (OULAD, 7 modules) | FedAvg 0.73 vs pooled 0.725; DP at ε = 1 costs < 0.01 |
+| Fairness audit (OULAD) | Found a real calibration shift (over-predicts risk by 0.12 for women), so recalibrate each term |
+
+**What public data can't show.** Hollow mastery and uplift targeting need check outcomes and randomised outreach, so for now their evidence is synthetic.
+
+| Component (synthetic) | Result |
+|---|---|
+| Hollow mastery, rule, no labels needed | ROC-AUC **0.93**; checks about 7% of learner-skills, and 2 in 3 checks find a real gap |
+| Uplift vs risk targeting | **+12%** more true benefit captured, but only when the baseline risk estimate is accurate |
 | Tutor guardrail, worst-case leaky model | leak rate **100% → 0%** (720 drafts blocked) |
 
-> **These numbers validate the pipeline. They are not evidence about real learners.** The loaders for OULAD and ASSISTments are included, and those runs plus the pilot are what count. The uplift result has a practical lesson: targeting by expected benefit *multiplies* a good drift model and does not replace one.
+The pilot is what settles whether Grasp's help changes outcomes. The uplift result has a practical lesson: targeting by expected benefit *multiplies* a good drift model and does not replace one.
 
 ## Integrating with an LMS
 
@@ -137,6 +152,7 @@ Offline evaluation on synthetic data: two cohorts of 1,500 learners across three
 | **Any LMS, LTI 1.3** | Register Grasp as an external tool (`/lti/login`, `/lti/launch`, `/lti/jwks`). Instructors land on the mentor view and learners on the tutor view. |
 | **Any page, SDK** | Use [@grasp/sdk](sdk/) for attempts, hints, video, visibility and writing-process summaries. No text content, no webcam, mic or OS access. |
 | **Any source, xAPI** | `POST /xapi/statements` with standard xAPI 1.0.3 statements. |
+| **Phones** | The [Flutter learner app](mobile/) connects with the learner's Grasp link from their course, and offers the tutor, the checks and the data choices. |
 
 All four paths resolve to the same keyed pseudonym, so one learner is one record.
 
@@ -148,7 +164,11 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 docker compose -f deploy/docker-compose.yml exec api grasp train --model-dir /srv/models
 ```
 
-This brings up PostgreSQL 16 (TimescaleDB for events, pgvector for course-material retrieval) and the API with the dashboard and SDK built in. Each institution runs its own deployment. Put a TLS reverse proxy in front, since LTI requires HTTPS. Run `POST /admin/retention/run` daily.
+This brings up PostgreSQL 16 (TimescaleDB for events, pgvector for course-material retrieval) and the API with the dashboard and SDK built in. Each institution runs its own deployment. Put a TLS reverse proxy in front, since LTI requires HTTPS.
+
+- **More than one API replica.** LTI login state and the tool's signing key live in the database, so replicas need no shared memory. To keep the key out of the database, set `GRASP_LTI_PRIVATE_KEY_FILE`.
+- **Retention.** The API applies the retention windows at startup and then every `GRASP_RETENTION_INTERVAL_HOURS` (default 24). Set it to `0` and run `grasp retention` from cron if you prefer.
+- **Checking a deployment.** `sh deploy/smoke.sh` drives a running stack the way a Moodle site does. CI runs it against the compose stack on every push.
 
 Before a pilot, follow [docs/pilot-protocol.md](docs/pilot-protocol.md): fix the randomization salt, check power, and register the analysis plan **before** the term starts.
 
@@ -160,7 +180,7 @@ Grasp is built around constraints that institutions and learners can verify in t
 - **Minimal collection.** Counts, timings and summaries only. No typed text, camera, microphone or cross-tab data.
 - **Never punitive.** No state label feeds grades, admission, progression or misconduct decisions. Checks are ungraded.
 - **Humans decide.** Outreach is proposed to a mentor, who approves or overrides it, and every override is audited.
-- **Learner rights in the product.** Per-purpose consent switches, "why am I seeing this", data download, and erasure.
+- **Learner rights in the product.** Per-purpose consent switches, "why am I seeing this", data download, and erasure. Research use and federated training are opt-in, and minors are never used for research.
 - **Fairness audits.** Per-group error and calibration gaps, plus outreach-share audits with recommended floors.
 
 The [DPDP compliance pack](docs/privacy/) has a notice template, the record of processing, the retention schedule and a breach runbook for India's Digital Personal Data Protection Act. It is a template for the institution's DPO and counsel, not legal advice.
@@ -182,8 +202,9 @@ grasp/                 Python package
 └── cli.py             the `grasp` command
 sdk/                   TypeScript event SDK
 dashboard/             React + Vite + Recharts (mentor, evidence, learner)
-moodle/local_grasp/    Moodle plugin
-deploy/                Dockerfile, docker-compose, env template
+moodle/local_grasp/    Moodle plugin, with PHPUnit tests
+mobile/                Flutter learner app
+deploy/                Dockerfile, docker-compose, env template, smoke test
 docs/                  architecture, labels, results, pilot protocol, DPDP pack
 tests/                 unit and end-to-end API tests
 ```
@@ -195,15 +216,17 @@ pytest -q                                         # Python tests
 GRASP_TEST_PG_URL=postgresql+psycopg://... pytest tests/test_postgres.py
 (cd sdk && npm test)                              # SDK tests
 (cd dashboard && npm run dev)                     # dashboard with hot reload, proxied to :8000
+(cd mobile && flutter test)                       # learner app widget tests
 ```
 
 CI (`.github/workflows/ci.yml`) runs on every push:
 - the Python tests, against a TimescaleDB + pgvector service;
 - the tutor red-team, which fails on any leak;
 - a quick benchmark;
-- the SDK build and tests;
-- the dashboard build;
-- the Docker image build.
+- the SDK build and tests, and the dashboard build;
+- the Flutter app's analyzer, tests and web build;
+- the Moodle plugin on real Moodle 4.1 and 4.5 sites: lint, code checker, validation and PHPUnit;
+- the Docker image, started as the full compose stack and driven end to end by `deploy/smoke.sh`.
 
 ## Documentation
 
@@ -211,23 +234,24 @@ CI (`.github/workflows/ci.yml`) runs on every push:
 |---|---|
 | [Architecture](docs/architecture.md) | Services, auth model, storage, models, guardrails, federated learning |
 | [Label definitions](docs/labels.md) | Exact rules for each state, with sensitivity variants |
-| [Results](docs/results.md) | Full offline evaluation and what it does and doesn't show |
+| [Results](docs/results.md) · [full public-data tables](docs/results-public-data.md) | Evaluation on OULAD, ASSISTments and synthetic data, and what each does and doesn't show |
 | [Pilot protocol](docs/pilot-protocol.md) | How to run and analyse the randomized pilot |
 | [DPDP pack](docs/privacy/) | Notice, processing record, retention, breach runbook |
-| [Moodle plugin](moodle/local_grasp/README.md) · [SDK](sdk/README.md) | Integration guides |
+| [Moodle plugin](moodle/local_grasp/README.md) · [SDK](sdk/README.md) · [Learner app](mobile/README.md) | Integration guides |
 
 ## Status and limitations
 
-- **Evidence.** All results so far are synthetic. Real-data evaluation (OULAD, ASSISTments) and the pilot are the next steps.
-- **Hollow-mastery labels.** They need learning-check outcomes, so until the pilot the detector runs as a transparent rule.
-- **Mobile app.** The Flutter learner app is not built yet. The learner experience is the responsive web view, reached through LTI.
-- **Untested here.** The Moodle plugin has not been run against a live Moodle. The PostgreSQL and Docker paths are exercised in CI, not on the development machine.
-- **Single replica.** LTI state is kept in memory, so running more than one API replica needs a shared store.
+- **Evidence.** The detectors are evaluated on public data. Whether Grasp's *help* changes outcomes can only be shown by the randomized pilot, which has not run yet.
+- **Hollow-mastery labels.** These need learning-check outcomes, so until the pilot the detector runs as a transparent rule.
+- **Calibration.** On OULAD the drift model over-predicts risk after the base rate shifted between years. Recalibrate on the latest term before relying on its probabilities.
+- **The live Claude tutor** has to pass `grasp tutor-eval --provider anthropic`, plus a faculty review of the sample it writes, before a pilot. CI only tests the scripted stand-in and the worst-case leaky model.
+- **Legal review.** The DPDP pack is a template. Before launch, the institution fills in its details and takes legal advice, especially for learners under 18.
 
 ## Tech stack
 
-- **Python:** NumPy, pandas, scikit-learn, LightGBM, PyTorch, FastAPI, SQLAlchemy, Anthropic SDK.
+- **Python:** NumPy, pandas, scikit-learn, LightGBM, PyTorch, FastAPI, SQLAlchemy, Flower, Opacus, Anthropic SDK.
 - **TypeScript and web:** React, Vite, Recharts.
+- **Mobile:** Flutter (Android, iOS, web).
 - **Data:** PostgreSQL with TimescaleDB and pgvector.
 - **Packaging and CI:** Docker, GitHub Actions.
 - **Learning technology:** Moodle (PHP), LTI 1.3, xAPI 1.0.3.
