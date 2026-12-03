@@ -79,7 +79,8 @@ label.inline input { width: 5rem; }
   display: flex; align-items: center; gap: 1.5rem; padding: .7rem 1.5rem;
   background: var(--surface-1); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5;
 }
-.brand { font-weight: 800; letter-spacing: -0.02em; }
+.brand { font-weight: 800; letter-spacing: -0.02em; display: inline-flex; align-items: center; gap: 8px; }
+.brand img { border-radius: 6px; flex: none; }
 .topbar nav { display: flex; gap: .25rem; }
 .topbar nav a { padding: .35rem .7rem; border-radius: 8px; color: var(--text-secondary); text-decoration: none; }
 .topbar nav a[aria-current=page] { color: var(--text-primary); background: var(--grid); font-weight: 600; }

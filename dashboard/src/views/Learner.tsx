@@ -38,7 +38,7 @@ export function Learner() {
     <div className="learner">
       <header className="learner-head">
         <div>
-          <span className="brand">Grasp</span>
+          <span className="brand"><img src="/app/favicon.svg" alt="" width={22} height={22} />Grasp</span>
           <h1>Hi{me.display_name ? ` ${me.display_name.split(" ")[0]}` : ""}</h1>
         </div>
         <nav className="seg">

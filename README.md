@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/logo.svg" width="88" height="88" alt="Grasp logo">
+
 # Grasp
 
 **Learning integrity and retention intelligence for digital education**

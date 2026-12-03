@@ -28,7 +28,7 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <span className="brand">Grasp</span>
+        <span className="brand"><img src="/app/favicon.svg" alt="" width={22} height={22} />Grasp</span>
         <nav>{tab("/mentor", "Learners")}{tab("/prove", "Evidence")}</nav>
         <span className="course">Course {course}</span>
       </header>
