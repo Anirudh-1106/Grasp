@@ -35,9 +35,11 @@ class AnthropicLLM:
     """Claude with server-side refusal fallbacks enabled (beta `server-side-fallback-2026-07-01`)."""
 
     def __init__(self, model: str = "claude-opus-5-5", effort: str = "medium", client=None):
-        import anthropic
+        if client is None:
+            import anthropic
 
-        self.client = client or anthropic.Anthropic()
+            client = anthropic.Anthropic()
+        self.client = client
         self.model, self.effort = model, effort
 
     def _create(self, system: str, messages: list[dict], max_tokens: int, output_format: dict | None = None):

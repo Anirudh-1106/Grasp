@@ -39,7 +39,7 @@ def balance_table(df: pd.DataFrame, covariates: list[str], arm_col: str = "arm")
     t = df[df[arm_col] == TREATED]
     c = df[df[arm_col] == HOLDOUT]
     for cov in covariates:
-        if df[cov].dtype == object or str(df[cov].dtype) == "category":
+        if not pd.api.types.is_numeric_dtype(df[cov]) or isinstance(df[cov].dtype, pd.CategoricalDtype):
             for level in sorted(df[cov].dropna().unique()):
                 a, b = (t[cov] == level).astype(float), (c[cov] == level).astype(float)
                 rows.append(_smd(f"{cov}={level}", a, b))
