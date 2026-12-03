@@ -15,16 +15,18 @@ export function Mentor({ course }: { course: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [capacity, setCapacity] = useState(40);
+  const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
     try {
       const [s, r] = await Promise.all([
         api.get<Summary>("/dashboard/summary", { course_id: course }),
-        api.get<LearnerRow[]>("/dashboard/learners", { course_id: course, limit: 500 }),
+        api.get<LearnerRow[]>("/dashboard/learners", { course_id: course, limit: 5000 }),
       ]);
       setSummary(s);
       setRows(r);
+      setLoaded(true);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -82,15 +84,15 @@ export function Mentor({ course }: { course: string }) {
       )}
 
       <div className="filters" role="toolbar" aria-label="Filter by state">
-        <button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All <span className="count">{rows.length}</span></button>
+        <button aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All <span className="count">{summary?.learners ?? rows.length}</span></button>
         {STATES.map((s) => (
           <button key={s.id} aria-pressed={filter === s.id} onClick={() => setFilter(s.id)}>
-            {s.glyph} {s.label} <span className="count">{rows.filter((r) => r.primary_state === s.id).length}</span>
+            {s.glyph} {s.label} <span className="count">{summary?.states[s.id] ?? 0}</span>
           </button>
         ))}
       </div>
 
-      {rows.length === 0 && !error ? (
+      {!loaded && !error ? <div className="empty">Loading learners…</div> : rows.length === 0 && !error ? (
         <div className="empty">No states computed yet. Use <b>Refresh states</b> once activity has arrived.</div>
       ) : (
         <div className="table-wrap">
