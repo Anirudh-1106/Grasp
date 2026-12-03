@@ -77,7 +77,11 @@ def cmd_train(a):
 
 
 def cmd_benchmark(a):
-    from grasp.experiments import SUITES, run
+    from grasp.experiments import SUITES, run, run_real
+    if a.oulad or a.assistments:
+        res = run_real(a.oulad, a.assistments, out_dir=Path(a.out), quick=a.quick)
+        print((Path(a.out) / "REPORT.md").read_text(encoding="utf-8"))
+        return res
     suites = a.suite or SUITES
     res = run(suites=suites, out_dir=Path(a.out), quick=a.quick)
     print((Path(a.out) / "REPORT.md").read_text(encoding="utf-8"))
@@ -246,6 +250,8 @@ def main(argv=None):
     s.add_argument("--out", default="runs/latest")
     s.add_argument("--suite", action="append", choices=["kt", "struggle", "labels", "hollow", "drift", "uplift", "fairness", "fl"])
     s.add_argument("--quick", action="store_true")
+    s.add_argument("--oulad", help="folder with the OULAD CSVs: evaluate on real data instead of synthetic")
+    s.add_argument("--assistments", help="ASSISTments 2009-10 skill_builder_data CSV")
     s.set_defaults(fn=cmd_benchmark)
 
     s = sub.add_parser("tutor-eval")

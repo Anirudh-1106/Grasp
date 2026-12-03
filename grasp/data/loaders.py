@@ -20,10 +20,10 @@ import pandas as pd
 def load_oulad(folder: str | Path, max_weeks: int = 40) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (learners, weekly). Each code_module acts as a simulated institution."""
     folder = Path(folder)
-    info = pd.read_csv(folder / "studentInfo.csv")
-    vle = pd.read_csv(folder / "studentVle.csv")
-    sa = pd.read_csv(folder / "studentAssessment.csv")
-    assess = pd.read_csv(folder / "assessments.csv")
+    info = pd.read_csv(folder / "studentInfo.csv", na_values=["?"])
+    vle = pd.read_csv(folder / "studentVle.csv", na_values=["?"])
+    sa = pd.read_csv(folder / "studentAssessment.csv", na_values=["?"])
+    assess = pd.read_csv(folder / "assessments.csv", na_values=["?"])
 
     def key(df):
         return df["code_module"] + "_" + df["code_presentation"] + "_" + df["id_student"].astype(str)
@@ -33,8 +33,19 @@ def load_oulad(folder: str | Path, max_weeks: int = 40) -> tuple[pd.DataFrame, p
     info["institution_id"] = info["code_module"]
     info["drift_outcome"] = info["final_result"].isin(["Withdrawn", "Fail"]).astype(int)
     info["imd_band"] = info["imd_band"].fillna("unknown").map(_imd_bucket)
-    learners = info[["learner_id", "course_id", "institution_id", "gender", "age_band", "imd_band",
-                     "disability", "final_result", "drift_outcome"]].copy()
+    info["presentation"] = info["code_presentation"]
+    # Day the student left the module (NaN if they never did). Evaluations must drop learners who
+    # had already left by the prediction week: their "drift" is a known fact, not a prediction.
+    reg_path = folder / "studentRegistration.csv"
+    if reg_path.exists():
+        reg = pd.read_csv(reg_path, na_values=["?"])
+        reg["learner_id"] = key(reg)
+        info = info.merge(reg[["learner_id", "date_unregistration"]], on="learner_id", how="left")
+        info["unregistered_day"] = pd.to_numeric(info["date_unregistration"], errors="coerce")
+    else:
+        info["unregistered_day"] = np.nan
+    learners = info[["learner_id", "course_id", "institution_id", "presentation", "gender", "age_band", "imd_band",
+                     "disability", "final_result", "drift_outcome", "unregistered_day"]].copy()
 
     vle["learner_id"] = key(vle)
     vle["week"] = (vle["date"].clip(lower=0) // 7 + 1).astype(int)
@@ -63,7 +74,7 @@ def load_oulad(folder: str | Path, max_weeks: int = 40) -> tuple[pd.DataFrame, p
 
 
 def _imd_bucket(v: str) -> str:
-    if v == "unknown":
+    if v == "unknown" or not str(v)[:1].isdigit():
         return "unknown"
     lo = int(str(v).split("-")[0].rstrip("%"))
     return "high" if lo < 30 else ("mid" if lo < 70 else "low")   # low IMD decile = high deprivation

@@ -203,3 +203,116 @@ def to_markdown(results: dict) -> str:
 
 __all__ = ["run", "cohorts", "SUITES", "bench_kt", "bench_struggle", "bench_hollow", "bench_drift", "bench_uplift",
            "bench_fairness", "bench_fl", "bench_label_sensitivity"]
+
+
+# --------------------------------------------------------------------------- public datasets
+
+REAL_NOTE = ("Public datasets. OULAD: drift, fairness and federated learning, temporal split (train on "
+             "earlier presentations, test on the latest). ASSISTments 2009-10: knowledge tracing and "
+             "unproductive-struggle detection, split by learner. Hollow mastery and uplift need check "
+             "outcomes and randomised outreach, which no public dataset has; the pilot supplies them.")
+
+
+def _still_enrolled(learners: pd.DataFrame, week: int) -> pd.DataFrame:
+    """Drop learners who had already left the module by the end of `week`: their outcome is known
+    at prediction time, and keeping them would inflate every drift metric."""
+    left = learners["unregistered_day"] if "unregistered_day" in learners else pd.Series(np.nan, index=learners.index)
+    return learners[left.isna() | (left > week * 7)]
+
+
+def bench_oulad(learners: pd.DataFrame, weekly: pd.DataFrame, eval_week: int = 6, quick: bool = False) -> dict:
+    from grasp.models.common import binary_report
+    from grasp.models.heuristics import HeuristicDrift
+
+    test_pres = sorted(learners["presentation"].unique())[-1]
+    train_l = _still_enrolled(learners[learners["presentation"] != test_pres], 3)
+    test_l = _still_enrolled(learners[learners["presentation"] == test_pres], eval_week)
+    train_w = weekly[weekly["learner_id"].isin(train_l["learner_id"])]
+    test_w = weekly[weekly["learner_id"].isin(test_l["learner_id"])]
+    out: dict = {"split": {"test_presentation": test_pres, "train_learners": len(train_l), "test_learners": len(test_l),
+                           "test_prevalence": round(float(test_l["drift_outcome"].mean()), 4), "eval_week": eval_week}}
+
+    rows, models = [], {}
+    hs = HeuristicDrift().score(test_l, test_w, eval_week).merge(test_l[["learner_id", "drift_outcome"]])
+    rows.append({"model": "heuristic (no training)", "week": eval_week, **binary_report(hs["drift_outcome"], hs["p_drift"])})
+    for kind in ("logistic", "lgbm") if quick else ("logistic", "lgbm", "gru"):
+        m = DriftModel(model=kind).fit(train_l, train_w)
+        models[kind] = m
+        lt = m.lead_time(test_l, test_w, threshold=0.5, weeks=range(eval_week, 21))
+        rows.append({**m.evaluate(test_l, test_w, eval_week), "median_lead_weeks": lt["median_lead_weeks"],
+                     "recall_at_0.5": lt["recall"]})
+    out["drift"] = rows
+
+    by_week = []
+    for w in (4, 6, 8, 12):
+        tl = _still_enrolled(test_l, w)
+        tw = test_w[test_w["learner_id"].isin(tl["learner_id"])]
+        by_week.append({"week": w, "n": len(tl), "prevalence": round(float(tl["drift_outcome"].mean()), 4),
+                        **{k: v for k, v in models["lgbm"].evaluate(tl, tw, w).items() if k in ("roc_auc", "pr_auc")}})
+    out["drift_by_week"] = by_week
+
+    s = models["lgbm"].score(test_l, test_w, eval_week).merge(test_l)
+    rep = audit("drift_lgbm", s["drift_outcome"], s["p_drift"],
+                {g: s[g].astype(str).to_numpy() for g in ["gender", "age_band", "imd_band", "disability"]})
+    s["uplift"] = AtheyLogisticUplift.prior().predict_uplift(None, s["p_drift"].to_numpy())
+    plan = allocate(s, capacity=int(len(s) * 0.15), score_col="uplift")
+    out["fairness"] = {"model_audit": rep,
+                       "targeting_audit_imd_band": targeting_audit(plan, "imd_band").to_dict(orient="records")}
+
+    fl_learners = _still_enrolled(learners, 3)
+    clients = build_clients(fl_learners, weekly[weekly["learner_id"].isin(fl_learners["learner_id"])])
+    out["fl_clients"] = [{"module": c.name, "train": len(c.X_train), "test": len(c.X_test)} for c in clients]
+    out["fl"] = fl_benchmark(clients, FLConfig(rounds=10 if quick else 20),
+                             epsilons=(None, 4.0) if quick else (None, 8.0, 4.0, 1.0)).to_dict(orient="records")
+    return out
+
+
+def bench_assistments(attempts: pd.DataFrame, quick: bool = False, seed: int = 0) -> dict:
+    from types import SimpleNamespace
+
+    ids = attempts["learner_id"].unique()
+    rng = np.random.default_rng(seed)
+    test_ids = set(rng.choice(ids, int(len(ids) * 0.2), replace=False))
+    is_test = attempts["learner_id"].isin(test_ids)
+    train, test = SimpleNamespace(attempts=attempts[~is_test]), SimpleNamespace(attempts=attempts[is_test])
+    return {
+        "split": {"learners": int(len(ids)), "test_learners": len(test_ids), "attempts": int(len(attempts)),
+                  "skills": int(attempts["skill_id"].nunique())},
+        "kt": bench_kt(train, test, epochs=3 if quick else 8).to_dict(orient="records"),
+        "struggle": bench_struggle(train, test, ks=(3, 5, 7) if quick else (3, 4, 5, 6, 7)).to_dict(orient="records"),
+        "labels": bench_label_sensitivity(test).to_dict(orient="records"),
+    }
+
+
+def run_real(oulad: str | Path | None = None, assistments: str | Path | None = None,
+             out_dir: str | Path = "runs/real", quick: bool = False) -> dict:
+    from grasp.data import load_assistments, load_oulad
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    results: dict = {"data": "public", "note": REAL_NOTE}
+    if oulad:
+        learners, weekly = load_oulad(oulad)
+        results["oulad"] = bench_oulad(learners, weekly, quick=quick)
+    if assistments:
+        results["assistments"] = bench_assistments(load_assistments(assistments), quick=quick)
+    (out / "results.json").write_text(json.dumps(results, indent=2, default=_json_default), encoding="utf-8")
+    (out / "REPORT.md").write_text(real_to_markdown(results), encoding="utf-8")
+    return results
+
+
+def real_to_markdown(results: dict) -> str:
+    lines = ["# Grasp evaluation on public data", "", f"> {results['note']}", ""]
+    for ds in ("oulad", "assistments"):
+        if ds not in results:
+            continue
+        r = results[ds]
+        lines += [f"# {ds.upper()}", "", "Split: " + ", ".join(f"{k}={v}" for k, v in r["split"].items()), ""]
+        for key in ("drift", "drift_by_week", "fl_clients", "fl", "kt", "struggle", "labels"):
+            if key in r:
+                lines += [f"## {key}", "", pd.DataFrame(r[key]).to_markdown(index=False), ""]
+        if "fairness" in r:
+            f = r["fairness"]
+            lines += ["## fairness", "", "Findings:", *[f"- {x}" for x in f["model_audit"]["findings"] or ["none"]], "",
+                      pd.DataFrame(f["targeting_audit_imd_band"]).to_markdown(index=False), ""]
+    return "\n".join(lines)
