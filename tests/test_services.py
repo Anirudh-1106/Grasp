@@ -177,6 +177,24 @@ def test_lti_login_and_launch(client):
     assert _lti  # imported for monkeypatch symmetry
 
 
+def test_lti_state_shared_across_replicas(tmp_path):
+    """Two API processes on one database: login on one, launch on the other, same JWKS."""
+    from fastapi import HTTPException
+
+    from grasp.db import session_factory
+    from grasp.services.lti import LTIState
+
+    S = session_factory(f"sqlite:///{tmp_path / 'lti.db'}")
+    a, b = LTIState(S), LTIState(S)
+    assert a.public_jwk == b.public_jwk
+    state, nonce = a.new()
+    assert b.consume(state) == nonce
+    with pytest.raises(HTTPException):
+        a.consume(state)                     # single use, whichever replica sees it second
+    with pytest.raises(HTTPException):
+        b.consume("never-issued")
+
+
 def test_erasure(client):
     treated, _ = _treated_and_holdout(client)
     out = client.delete(f"/learners/{treated}").json()["erased"]
@@ -246,3 +264,30 @@ def test_learner_home_and_bank_problems(client):
 def test_refuses_default_pseudonym_key_with_auth():
     with pytest.raises(RuntimeError):
         build_context(Settings(database_url="sqlite://", api_token="x"), llm=ScriptedLLM())
+
+
+def test_retention_loop_purges_on_start(tmp_path):
+    """The API's background retention thread runs once at startup and applies every window."""
+    import threading
+    from datetime import datetime, timedelta, timezone
+
+    from grasp.config import Settings
+    from grasp.db.models import AuditLog, EventRow, StateSnapshot
+    from grasp.services.context import build_context, retention_loop
+
+    c = build_context(Settings(database_url=f"sqlite:///{tmp_path / 'r.db'}", pseudonym_key="test-key",
+                               raw_retention_days=180))
+    old, new = datetime.now(timezone.utc) - timedelta(days=4000), datetime.now(timezone.utc)
+    with c.SessionLocal() as db:
+        db.add_all([EventRow(learner_id="a", course_id="c", type="attempt", timestamp=t) for t in (old, new)])
+        db.add_all([StateSnapshot(learner_id="a", course_id="c", computed_at=t, primary_state="productive",
+                                  action="none") for t in (old, new)])
+        db.add(AuditLog(actor="x", action="y", at=old))
+        db.commit()
+    stop = threading.Event()
+    stop.set()                                   # one pass, then exit
+    retention_loop(c, stop)
+    with c.SessionLocal() as db:
+        assert db.query(EventRow).count() == 1 and db.query(StateSnapshot).count() == 1
+        actions = [a.action for a in db.query(AuditLog).all()]
+    assert actions == ["retention_purge"]

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
+import threading
 from collections.abc import Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,6 +26,8 @@ from grasp.pipeline import Loop
 from grasp.privacy import Purpose
 from grasp.prove.randomize import assign
 from grasp.registry import ModelRegistry
+
+log = logging.getLogger("grasp")
 
 DEFAULT_ITEM_BANK = [
     TransferItem("tf-frac-1", "fractions", "Compute 2/3 + 1/6.", "5/6"),
@@ -165,8 +170,34 @@ def consent_allowed(session: Session, learner_id: str, purpose: Purpose) -> bool
     return row.granted
 
 
-def make_app(title: str, *routers, context: Context | None = None) -> FastAPI:
-    app = FastAPI(title=title, version="0.1.0")
+def retention_loop(c: Context, stop: threading.Event) -> None:
+    """Run the retention purge now and then every `retention_interval_hours` until stopped."""
+    from grasp.db import run_retention
+    from grasp.privacy import RetentionPolicy
+
+    interval = c.settings.retention_interval_hours * 3600
+    while True:
+        try:
+            with c.SessionLocal() as db:
+                counts = run_retention(db, RetentionPolicy(raw_events_days=c.settings.raw_retention_days))
+            log.info("retention purge: %s", counts)
+        except Exception:                       # a failed run must not kill the API; retry next interval
+            log.exception("retention purge failed")
+        if stop.wait(interval):
+            return
+
+
+def make_app(title: str, *routers, context: Context | None = None, run_retention: bool = False) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        stop = threading.Event()
+        ctx = app.state.ctx
+        if run_retention and ctx.settings.retention_interval_hours > 0:
+            threading.Thread(target=retention_loop, args=(ctx, stop), name="grasp-retention", daemon=True).start()
+        yield
+        stop.set()
+
+    app = FastAPI(title=title, version="0.1.0", lifespan=lifespan)
     app.state.ctx = context or build_context()
     for r in routers:
         app.include_router(r)

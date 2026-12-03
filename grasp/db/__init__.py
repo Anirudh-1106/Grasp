@@ -81,6 +81,22 @@ def purge_tutor_transcripts(db: Session, before: datetime) -> int:
     return res.rowcount or 0
 
 
+def run_retention(db: Session, policy, actor: str = "retention-job") -> dict:
+    """Apply every retention window in one pass and audit it. Idempotent, so replicas or a cron
+    job running it at the same time only repeat deletes that already happened."""
+    counts = {
+        "raw_events_deleted": purge_raw_events(db, policy.cutoff("raw_events")),
+        "tutor_sessions_deleted": purge_tutor_transcripts(db, policy.cutoff("tutor_transcripts")),
+        "snapshots_deleted": db.execute(delete(StateSnapshot)
+                                        .where(StateSnapshot.computed_at < policy.cutoff("derived_features"))).rowcount or 0,
+        "audit_entries_deleted": db.execute(delete(AuditLog)
+                                            .where(AuditLog.at < policy.cutoff("audit_log"))).rowcount or 0,
+    }
+    audit(db, actor, "retention_purge", None, **counts)
+    db.commit()
+    return counts
+
+
 def erase_learner(db: Session, learner_id: str) -> dict:
     """Right to erasure: remove the learner's raw and derived data; keep an audit entry."""
     counts = {}

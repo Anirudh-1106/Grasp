@@ -24,7 +24,7 @@ SDK_DIST = Path(os.environ.get("GRASP_SDK_DIST", ROOT / "sdk" / "dist"))
 
 def create_app(context: Context | None = None) -> FastAPI:
     app = make_app("grasp", ingest.router, detect.router, decide.router, deliver.router, prove.router,
-                   privacy.router, lti.router, dashboard.router, context=context)
+                   privacy.router, lti.router, dashboard.router, context=context, run_retention=True)
     origins = [o.strip() for o in app.state.ctx.settings.cors_origins.split(",") if o.strip()]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"],
                        allow_headers=["Authorization", "Content-Type"])
@@ -36,7 +36,7 @@ def create_app(context: Context | None = None) -> FastAPI:
 
 
 def create_ingest_app(context: Context | None = None) -> FastAPI:
-    return make_app("grasp-ingest", ingest.router, privacy.router, context=context)
+    return make_app("grasp-ingest", ingest.router, privacy.router, context=context, run_retention=True)
 
 
 def create_detect_app(context: Context | None = None) -> FastAPI:
