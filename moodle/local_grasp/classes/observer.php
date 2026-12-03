@@ -29,7 +29,6 @@ namespace local_grasp;
  * Observers.
  */
 class observer {
-
     /**
      * Whether forwarding is on for this course.
      *

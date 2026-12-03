@@ -31,7 +31,6 @@ use core_privacy\local\metadata\collection;
  * Metadata provider.
  */
 class provider implements \core_privacy\local\metadata\provider {
-
     /**
      * Describe what leaves Moodle.
      *

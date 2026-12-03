@@ -32,7 +32,6 @@ use local_grasp\statements;
  * learner with no submitted work. Extensions and user overrides are respected.
  */
 class report_deadlines extends \core\task\scheduled_task {
-
     /**
      * Name.
      *

@@ -25,7 +25,6 @@ namespace local_grasp;
  * @covers     \local_grasp\statements
  */
 final class statements_test extends \advanced_testcase {
-
     /** 2026-01-01T00:00:00Z. */
     const T = 1767225600;
 

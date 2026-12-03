@@ -26,7 +26,6 @@ namespace local_grasp;
  * @covers     \local_grasp\task\report_deadlines
  */
 final class observer_test extends \advanced_testcase {
-
     /**
      * Configure the plugin.
      */

@@ -28,7 +28,6 @@ namespace local_grasp;
  * Hook callbacks.
  */
 class hook_callbacks {
-
     /**
      * Inject the SDK before the footer.
      *

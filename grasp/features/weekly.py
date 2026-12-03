@@ -18,7 +18,12 @@ SEQ_FEATURES = ["clicks_log", "sessions", "deadlines_missed", "assess_filled", "
 
 
 def weekly_snapshot(weekly: pd.DataFrame, week: int) -> pd.DataFrame:
-    w = weekly[weekly["week"] <= week].sort_values(["learner_id", "week"])
+    w = weekly[weekly["week"] <= week].sort_values(["learner_id", "week"]).copy()
+    # Columns built from database rows can arrive as object dtype (None mixed in, driver types);
+    # numpy ufuncs downstream need real floats.
+    for col in ("clicks", "sessions", "deadlines_missed", "days_since_active", "assessment_score"):
+        if col in w:
+            w[col] = pd.to_numeric(w[col], errors="coerce")
     g = w.groupby("learner_id", sort=False)
     out = g.agg(
         clicks_last=("clicks", "last"),
@@ -46,6 +51,7 @@ def weekly_snapshot(weekly: pd.DataFrame, week: int) -> pd.DataFrame:
     out["week"] = week
     fill = out["assess_last"].median() if out["assess_last"].notna().any() else 0.5
     out["assess_last"] = out["assess_last"].fillna(fill)
+    out[WEEKLY_FEATURES] = out[WEEKLY_FEATURES].astype(float)
     return out.reset_index()[["learner_id"] + WEEKLY_FEATURES]
 
 

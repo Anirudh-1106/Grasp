@@ -29,7 +29,6 @@ namespace local_grasp;
  * same keyed pseudonym an LTI launch from this site produces.
  */
 class statements {
-
     /** ADL verbs. */
     const ADL = 'http://adlnet.gov/expapi/verbs/';
     /** Grasp verbs. */

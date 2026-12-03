@@ -26,7 +26,6 @@ namespace local_grasp;
  * @covers     \local_grasp\task\send_statements
  */
 final class client_test extends \advanced_testcase {
-
     /**
      * Point the plugin at a host that never resolves, so only mocked responses succeed.
      */

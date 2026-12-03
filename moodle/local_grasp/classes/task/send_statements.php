@@ -28,7 +28,6 @@ namespace local_grasp\task;
  * Sends statements; throwing makes Moodle retry the task with backoff.
  */
 class send_statements extends \core\task\adhoc_task {
-
     /**
      * Run.
      */

@@ -26,14 +26,11 @@ namespace local_grasp\task;
 
 use local_grasp\statements;
 
-defined('MOODLE_INTERNAL') || die();
-
 /**
  * Reads the question usage and sends correctness, time on question, hint use (interactive-mode
  * retries) and the skill, taken from the question's first tag or else its category.
  */
 class send_quiz_attempt extends \core\task\adhoc_task {
-
     /**
      * Run.
      */

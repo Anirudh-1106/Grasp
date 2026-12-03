@@ -30,7 +30,6 @@ namespace local_grasp;
  * token scoped to this learner and course; the platform token never leaves this server.
  */
 class page {
-
     /**
      * Footer HTML, or '' when nothing should be injected.
      *

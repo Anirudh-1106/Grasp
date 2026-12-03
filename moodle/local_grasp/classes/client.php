@@ -32,7 +32,6 @@ require_once($GLOBALS['CFG']->libdir . '/filelib.php');
  * Talks to the Grasp server with the platform token. Only ever called server-side.
  */
 class client {
-
     /** @var string */
     private $endpoint;
     /** @var string */
