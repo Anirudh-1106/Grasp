@@ -185,6 +185,36 @@ def cmd_demo(a):
         print(f"Learner view ({pick['display_name']}, valid 4 h):\n  http://localhost:8000/app/#/learner?course=C0&token={tok}")
 
 
+def cmd_retention(a):
+    from grasp.config import get_settings
+    from grasp.db import run_retention, session_factory
+    from grasp.privacy import RetentionPolicy
+
+    s = get_settings()
+    with session_factory(s.database_url)() as db:
+        counts = run_retention(db, RetentionPolicy(raw_events_days=s.raw_retention_days), actor="cli")
+    print(json.dumps(counts))
+
+
+def _read(path):
+    return Path(path).read_bytes() if path else None
+
+
+def cmd_fl_client(a):
+    from grasp.fl.flower_app import run_client
+    from grasp.fl.simulate import FLConfig
+
+    run_client(a.server, a.name, FLConfig(rounds=a.rounds, target_epsilon=a.epsilon), a.database_url,
+               a.include_minors, _read(a.root_cert))
+
+
+def cmd_fl_server(a):
+    from grasp.fl.flower_app import run_server
+
+    certs = (_read(a.ca_cert), _read(a.cert), _read(a.key)) if a.cert else None
+    run_server(a.address, a.rounds, a.min_clients, a.fedprox_mu, certs)
+
+
 def cmd_serve(a):
     import uvicorn
     factory = {"all": "create_app", "ingest": "create_ingest_app", "detect": "create_detect_app",
@@ -240,6 +270,30 @@ def main(argv=None):
     s.add_argument("--week", type=int, default=6, help="term week the demo stops at")
     s.add_argument("--seed", type=int, default=21)
     s.set_defaults(fn=cmd_demo)
+
+    s = sub.add_parser("retention", help="apply the retention windows once (for cron)")
+    s.set_defaults(fn=cmd_retention)
+
+    s = sub.add_parser("fl-client", help="join federated training as this institution (needs grasp[fl])")
+    s.add_argument("--server", required=True, help="coordinator host:port")
+    s.add_argument("--name", default="institution")
+    s.add_argument("--rounds", type=int, default=20, help="must match the coordinator (sets the DP budget)")
+    s.add_argument("--epsilon", type=float, help="record-level DP budget for this client, e.g. 4")
+    s.add_argument("--database-url")
+    s.add_argument("--include-minors", action="store_true",
+                   help="only with verifiable parental consent recorded (DPDP s.9)")
+    s.add_argument("--root-cert", help="CA certificate for a TLS coordinator")
+    s.set_defaults(fn=cmd_fl_client)
+
+    s = sub.add_parser("fl-server", help="run the federated coordinator (needs grasp[fl])")
+    s.add_argument("--address", default="0.0.0.0:8080")
+    s.add_argument("--rounds", type=int, default=20)
+    s.add_argument("--min-clients", type=int, default=2)
+    s.add_argument("--fedprox-mu", type=float, default=0.0)
+    s.add_argument("--ca-cert")
+    s.add_argument("--cert")
+    s.add_argument("--key")
+    s.set_defaults(fn=cmd_fl_server)
 
     s = sub.add_parser("serve")
     s.add_argument("--stage", default="all", choices=["all", "ingest", "detect", "decide", "deliver", "prove"])
