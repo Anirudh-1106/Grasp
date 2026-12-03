@@ -43,3 +43,7 @@ Supports Moodle 4.1 to 4.5. Moodle 4.4+ uses the output hook in `db/hooks.php`; 
 ## Privacy
 
 The plugin stores no personal data in Moodle. It declares the external location to the Moodle privacy API. Export, erasure and consent choices for the Grasp copy are served by Grasp's `/privacy/*` endpoints and linked from the notice shown under course pages.
+
+## License
+
+GNU GPL v3 or later, as Moodle requires of its plugins. The rest of the Grasp repository is MIT-licensed.

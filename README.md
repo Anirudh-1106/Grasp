@@ -12,6 +12,7 @@ Grasp finds the learners who are stuck, falsely confident, or drifting away. It 
 ![FastAPI](https://img.shields.io/badge/FastAPI-services-009688)
 ![LTI 1.3](https://img.shields.io/badge/LTI-1.3-555)
 ![xAPI](https://img.shields.io/badge/xAPI-1.0.3-555)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [How it works](#how-it-works) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [Results](#results) · [Docs](#documentation)
 
@@ -230,3 +231,7 @@ CI (`.github/workflows/ci.yml`) runs on every push:
 - **Data:** PostgreSQL with TimescaleDB and pgvector.
 - **Packaging and CI:** Docker, GitHub Actions.
 - **Learning technology:** Moodle (PHP), LTI 1.3, xAPI 1.0.3.
+
+## License
+
+[MIT](LICENSE). The one exception is the Moodle plugin in [moodle/local_grasp/](moodle/local_grasp/), which is licensed GPL v3 or later because it runs inside Moodle.
