@@ -133,11 +133,13 @@ class client {
         if ($cached && $cached['expires'] > time() + 300) {
             return $cached;
         }
-        $resp = $this->post('/platform/session-token', [
+        $body = [
             'platform' => statements::platform(),
             'user_id' => (string) $userid,
             'course_id' => (string) $courseid,
-        ], [], 3);   // Runs during page render: fail fast, the page just goes without the SDK.
+        ];
+        // Runs during page render: fail fast, the page just goes without the SDK.
+        $resp = $this->post('/platform/session-token', $body, [], 3);
         if (!$resp || empty($resp['token'])) {
             return null;
         }

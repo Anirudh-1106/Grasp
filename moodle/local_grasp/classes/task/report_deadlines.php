@@ -74,8 +74,13 @@ class report_deadlines extends \core\task\scheduled_task {
         }
         [$insql, $params] = $DB->get_in_or_equal($courses, SQL_PARAMS_NAMED);
         $params += ['since' => $since, 'now' => $now];
-        $assigns = $DB->get_records_select('assign', "course $insql AND duedate > :since AND duedate <= :now",
-            $params, '', 'id, course, duedate');
+        $assigns = $DB->get_records_select(
+            'assign',
+            "course $insql AND duedate > :since AND duedate <= :now",
+            $params,
+            '',
+            'id, course, duedate'
+        );
         $out = [];
         foreach ($assigns as $a) {
             $cm = get_coursemodule_from_instance('assign', $a->id, $a->course);
@@ -88,14 +93,26 @@ class report_deadlines extends \core\task\scheduled_task {
                 continue;
             }
             [$usql, $uparams] = $DB->get_in_or_equal(array_keys($learners), SQL_PARAMS_NAMED);
-            $submitted = $DB->get_fieldset_select('assign_submission', 'userid',
+            $submitted = $DB->get_fieldset_select(
+                'assign_submission',
+                'userid',
                 "assignment = :aid AND latest = 1 AND status = 'submitted' AND userid $usql",
-                ['aid' => $a->id] + $uparams);
-            $extended = $DB->get_records_select_menu('assign_user_flags', "assignment = :aid AND extensionduedate > :now",
-                ['aid' => $a->id, 'now' => $now], '', 'userid, extensionduedate');
-            $overridden = $DB->get_records_select_menu('assign_overrides',
+                ['aid' => $a->id] + $uparams
+            );
+            $extended = $DB->get_records_select_menu(
+                'assign_user_flags',
+                "assignment = :aid AND extensionduedate > :now",
+                ['aid' => $a->id, 'now' => $now],
+                '',
+                'userid, extensionduedate'
+            );
+            $overridden = $DB->get_records_select_menu(
+                'assign_overrides',
                 "assignid = :aid AND userid IS NOT NULL AND duedate > :now",
-                ['aid' => $a->id, 'now' => $now], '', 'userid, duedate');
+                ['aid' => $a->id, 'now' => $now],
+                '',
+                'userid, duedate'
+            );
             $url = (new \moodle_url('/mod/assign/view.php', ['id' => $cm->id])) . '';
             foreach (array_keys($learners) as $uid) {
                 if (in_array($uid, $submitted) || isset($extended[$uid]) || isset($overridden[$uid])) {

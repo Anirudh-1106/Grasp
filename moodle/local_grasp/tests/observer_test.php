@@ -91,25 +91,30 @@ final class observer_test extends \advanced_testcase {
         $course = $gen->create_course();
         $now = time();
         $assign = $gen->create_module('assign', ['course' => $course->id, 'duedate' => $now - HOURSECS]);
-        [$submitted, $extended, $overridden, $missed] = array_map(function () use ($gen, $course) {
+        $learners = [];
+        for ($i = 0; $i < 4; $i++) {
             $u = $gen->create_user();
             $gen->enrol_user($u->id, $course->id, 'student');
-            return $u;
-        }, range(1, 4));
+            $learners[] = $u;
+        }
+        [$submitted, $extended, $overridden, $missed] = $learners;
         $teacher = $gen->create_user();
         $gen->enrol_user($teacher->id, $course->id, 'editingteacher');
 
-        $DB->insert_record('assign_submission', (object) [
+        $submission = (object) [
             'assignment' => $assign->id, 'userid' => $submitted->id, 'status' => 'submitted', 'latest' => 1,
             'attemptnumber' => 0, 'timecreated' => $now - DAYSECS, 'timemodified' => $now - DAYSECS, 'groupid' => 0,
-        ]);
-        $DB->insert_record('assign_user_flags', (object) [
+        ];
+        $DB->insert_record('assign_submission', $submission);
+        $flags = (object) [
             'assignment' => $assign->id, 'userid' => $extended->id, 'extensionduedate' => $now + DAYSECS,
             'locked' => 0, 'mailed' => 0, 'workflowstate' => '', 'allocatedmarker' => 0,
-        ]);
-        $DB->insert_record('assign_overrides', (object) [
+        ];
+        $DB->insert_record('assign_user_flags', $flags);
+        $override = (object) [
             'assignid' => $assign->id, 'userid' => $overridden->id, 'duedate' => $now + DAYSECS,
-        ]);
+        ];
+        $DB->insert_record('assign_overrides', $override);
 
         set_config('courses', '', 'local_grasp');
         $this->assertSame([], task\report_deadlines::collect($now - DAYSECS, $now));

@@ -72,10 +72,14 @@ class observer {
         }
         $scaled = ($grade->finalgrade - $item->grademin) / ($item->grademax - $item->grademin);
         $task = new task\send_statements();
-        $task->set_custom_data(['statements' => [statements::assessment(
-            (int) $event->relateduserid, (int) $event->courseid,
+        $statement = statements::assessment(
+            (int) $event->relateduserid,
+            (int) $event->courseid,
             new \moodle_url('/mod/' . $item->itemmodule . '/view.php', ['id' => self::cmid($item)]) . '',
-            (float) $scaled, (int) $event->timecreated)]]);
+            (float) $scaled,
+            (int) $event->timecreated
+        );
+        $task->set_custom_data(['statements' => [$statement]]);
         $task->set_component('local_grasp');
         \core\task\manager::queue_adhoc_task($task);
     }

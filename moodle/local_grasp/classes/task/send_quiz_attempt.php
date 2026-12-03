@@ -65,7 +65,8 @@ class send_quiz_attempt extends \core\task\adhoc_task {
                 }
             }
             $out[] = statements::attempt(
-                (int) $attempt->userid, (int) $data->courseid,
+                (int) $attempt->userid,
+                (int) $data->courseid,
                 (new \moodle_url('/question/question.php', ['id' => $question->id])) . '',
                 self::skill($question),
                 $fraction >= 0.999,

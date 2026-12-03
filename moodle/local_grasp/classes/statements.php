@@ -84,8 +84,17 @@ class statements {
      * @param bool $supervised Whether the quiz is proctored/in-class (Moodle: has a password or IP limit).
      * @return array
      */
-    public static function attempt(int $userid, int $courseid, string $itemid, string $skillid, bool $correct,
-            ?float $seconds, int $hints, int $time, bool $supervised): array {
+    public static function attempt(
+        int $userid,
+        int $courseid,
+        string $itemid,
+        string $skillid,
+        bool $correct,
+        ?float $seconds,
+        int $hints,
+        int $time,
+        bool $supervised
+    ): array {
         $s = self::base($userid, $courseid, self::ADL . 'answered', $itemid, $time);
         $s['result'] = ['success' => $correct, 'extensions' => [self::EXT . 'hints' => $hints]];
         if ($seconds !== null) {

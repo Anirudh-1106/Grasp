@@ -39,12 +39,13 @@ class provider implements \core_privacy\local\metadata\provider {
      * @return collection
      */
     public static function get_metadata(collection $collection): collection {
-        $collection->add_external_location_link('grasp', [
+        $fields = [
             'userid' => 'privacy:metadata:grasp:userid',
             'courseid' => 'privacy:metadata:grasp:courseid',
             'activity' => 'privacy:metadata:grasp:activity',
             'timestamp' => 'privacy:metadata:grasp:timestamp',
-        ], 'privacy:metadata:grasp');
+        ];
+        $collection->add_external_location_link('grasp', $fields, 'privacy:metadata:grasp');
         return $collection;
     }
 }

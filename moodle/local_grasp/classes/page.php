@@ -58,13 +58,14 @@ class page {
         if (!$session) {
             return '';
         }
-        $config = json_encode([
+        $settings = [
             'endpoint' => $client->endpoint() . '/xapi/statements',
             'courseId' => (string) $course->id,
             'learnerId' => $session['learner_id'],
             'token' => $session['token'],
             'homePage' => statements::platform(),
-        ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP);
+        ];
+        $config = json_encode($settings, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP);
         $sdk = json_encode($client->endpoint() . '/sdk/index.js', JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
         $notice = get_string('notice', 'local_grasp', s($client->endpoint() . '/privacy/notice'));
         return <<<HTML
